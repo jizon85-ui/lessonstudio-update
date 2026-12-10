@@ -1652,7 +1652,14 @@ def main():
         ttk.Radiobutton(top, text=name, value=name, variable=provider, style="Seg.TRadiobutton", command=check_connection).pack(side="right", padx=2)
     status_label = ttk.Label(body, textvariable=status, style="Sub.TLabel", wraplength=880, justify="left")
     status_label.pack(anchor="w", fill="x", pady=(6, 6))
-    body.bind("<Configure>", lambda e: status_label.configure(wraplength=max(240, e.width - 60)) if e.widget is body else None)
+    wrap_now = [880]
+
+    def rewrap(e):
+        want = max(240, e.width - 60)
+        if e.widget is body and abs(want - wrap_now[0]) > 24:   # 크기가 눈에 띄게 바뀔 때만 다시 줄바꿈
+            wrap_now[0] = want
+            status_label.configure(wraplength=want)
+    body.bind("<Configure>", rewrap)
 
     # --- 화면 전환(탭): 수업 만들기 / 활동안
     page = tk.StringVar(value="main")
@@ -1672,41 +1679,70 @@ def main():
     pages.pack(fill="both", expand=True)
 
     def scroll_area(parent):
-        """창이 작아지면 세로로 굴려 볼 수 있는 영역. (바깥 틀, 안쪽 틀)"""
+        """보통은 그냥 틀에 놓고, 창이 내용보다 작을 때만 세로로 굴려 보게 바꾼다. (바깥 틀, 안쪽 틀)
+
+        항상 캔버스에 넣어 두면 Windows에서 창을 움직이거나 크기를 바꿀 때 버벅이므로 필요할 때만 쓴다.
+        """
         outer = ttk.Frame(parent)
         canvas = tk.Canvas(outer, background=BG, highlightthickness=0, borderwidth=0)
         sb = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
-        inner = ttk.Frame(canvas)
-        wid = canvas.create_window(0, 0, window=inner, anchor="nw")
-        state = {"bar": False}
+        canvas.configure(yscrollcommand=sb.set)
+        inner = ttk.Frame(parent)          # outer의 형제로 만들어 두 곳 어디에나 놓을 수 있게 한다
+        state = {"scroll": None, "wid": None, "job": None, "size": None}
 
-        def sync(_=None):
-            need, h, w = inner.winfo_reqheight(), canvas.winfo_height(), canvas.winfo_width()
+        def apply():
+            state["job"] = None
+            if not outer.winfo_ismapped():
+                return
+            need, h, w = inner.winfo_reqheight(), outer.winfo_height(), outer.winfo_width()
             if w < 2 or h < 2:
                 return
-            canvas.itemconfigure(wid, width=w, height=max(need, h))
-            canvas.configure(scrollregion=(0, 0, w, max(need, h)))
-            want = need > h + 2
-            if want != state["bar"]:
-                state["bar"] = want
+            want = need > h + (4 if state["scroll"] else 16)
+            if want != state["scroll"]:
+                state["scroll"] = want
                 if want:
+                    inner.pack_forget()
                     sb.pack(side="right", fill="y")
-                else:
-                    sb.pack_forget()
+                    canvas.pack(side="left", fill="both", expand=True)
+                    state["wid"] = canvas.create_window(0, 0, window=inner, anchor="nw")
                     canvas.yview_moveto(0)
-        canvas.configure(yscrollcommand=sb.set)
-        canvas.pack(side="left", fill="both", expand=True)
-        canvas.bind("<Configure>", sync)
-        inner.bind("<Configure>", sync)
+                else:
+                    if state["wid"] is not None:
+                        canvas.delete(state["wid"])
+                        state["wid"] = None
+                    canvas.pack_forget()
+                    sb.pack_forget()
+                    inner.pack(in_=outer, fill="both", expand=True)
+                state["size"] = None
+                inner.lift()
+                outer.after_idle(apply)
+                return
+            if want:
+                cw = max(50, w - sb.winfo_reqwidth())
+                if state["size"] != (cw, need):
+                    state["size"] = (cw, need)
+                    canvas.itemconfigure(state["wid"], width=cw, height=need)
+                    canvas.configure(scrollregion=(0, 0, cw, need))
+
+        def later(event=None):
+            if event is not None and event.widget not in (outer, inner):
+                return
+            if state["job"] is None:
+                state["job"] = outer.after(60, apply)
+        outer.bind("<Configure>", later)
+        outer.bind("<Map>", later)
+        inner.bind("<Configure>", later)
 
         def wheel(e):
-            if not state["bar"] or not outer.winfo_ismapped():
+            if not state["scroll"] or not outer.winfo_ismapped():
                 return
             if isinstance(e.widget, (tk.Text, tk.Listbox)) or str(e.widget).startswith(".!toplevel"):
                 return
             canvas.yview_scroll(-1 if (getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4) else 1, "units")
         for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             win.bind_all(seq, wheel, add="+")
+        inner.pack(in_=outer, fill="both", expand=True)
+        state["scroll"] = False
         return outer, inner
 
     main_page, cols = scroll_area(pages)
@@ -2252,8 +2288,8 @@ def main():
             events.put(("update", None, updater.check(VERSION, ROOT, BUNDLED_EXE)))
         except Exception:
             pass
-    if settings.get("auto_update", True):
-        threading.Thread(target=check_update, daemon=True).start()
+    if settings.get("auto_update", True):   # 화면이 다 뜬 뒤에 조용히 확인한다
+        win.after(4000, lambda: threading.Thread(target=check_update, daemon=True).start())
     ttk.Label(foot, text="선택한 자료는 제작 시 연결한 교사의 AI 계정으로 전송됩니다. 학생 이름은 보내지 않습니다.", style="Small.TLabel").pack(
         anchor="w", pady=(8, 0))
 

@@ -1,12 +1,12 @@
 {
- "version": "2026.12.10.3",
+ "version": "2026.12.10.4",
  "exe": 2,
  "min_exe": 2,
- "notes": "과목 선택, 수학·실험·악기 활동, 활동안 탭, 알림, 온라인 업데이트",
+ "notes": "창 움직임·크기 조절이 버벅이던 문제 수정",
  "files": {
   "studio.py": {
-   "sha256": "f448465c27c1c2b3be18b4e42c92dd0a1cca9375b407da0a8f9c0d77ac1e0c8d",
-   "size": 118211
+   "sha256": "3eb911ca2b0e271e079acdbafeb47aaba3eafe0ff941f2c629bc0ba9f6a308c9",
+   "size": 119909
   },
   "lesson_core.py": {
    "sha256": "de4f0bdbcb00df38cfc6b25ba7185304a70acd2ffbdeb9bc6816bc0af5683a74",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "60b6afcdd1115e728638bbb6f092c25bac4921672f2de08e3df11f0d7ebf46c7",
+   "sha256": "bed32e9fea362f903f5f685efe16e413307eea44ba348deb01e2c56ee7a075f6",
    "size": 37
   }
  }
