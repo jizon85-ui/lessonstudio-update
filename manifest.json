@@ -1,12 +1,12 @@
 {
- "version": "2026.12.10.4",
+ "version": "2026.12.10.5",
  "exe": 2,
  "min_exe": 2,
- "notes": "창 움직임·크기 조절이 버벅이던 문제 수정",
+ "notes": "화면을 그림 없이 가볍게 그리도록 변경",
  "files": {
   "studio.py": {
-   "sha256": "3eb911ca2b0e271e079acdbafeb47aaba3eafe0ff941f2c629bc0ba9f6a308c9",
-   "size": 119909
+   "sha256": "aefcb8cde961e6b666d538ed56db399f8645be765950fd4a091d703aa0096ccd",
+   "size": 118084
   },
   "lesson_core.py": {
    "sha256": "de4f0bdbcb00df38cfc6b25ba7185304a70acd2ffbdeb9bc6816bc0af5683a74",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "bed32e9fea362f903f5f685efe16e413307eea44ba348deb01e2c56ee7a075f6",
+   "sha256": "6a486c10e61314377467a3fe6785416ab2ee0388e52886ae5fffdadad95b8890",
    "size": 37
   }
  }

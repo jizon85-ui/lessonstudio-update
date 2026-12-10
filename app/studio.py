@@ -1280,52 +1280,24 @@ def apply_theme(win, tk, ttk):
                     lightcolor=T["accent"], darkcolor=T["accent"], thickness=6)
     style.configure("TLabelframe", background=T["bg"])
     style.configure("TLabelframe.Label", background=T["bg"], foreground=T["ink"], font=(font, 11, "bold"))
-    keep = win._theme_images = []
-
-    def shape(fill, back, radius, outline=None):
-        from PIL import ImageDraw
-        k, size = 4, radius * 2 + 12
-        im = Image.new("RGB", (size * k, size * k), back)
-        ImageDraw.Draw(im).rounded_rectangle([0, 0, size * k - 1, size * k - 1], radius * k, fill=fill, outline=outline, width=k if outline else 0)
-        buf = io.BytesIO()
-        im.resize((size, size), Image.LANCZOS).save(buf, "PNG")
-        keep.append(tk.PhotoImage(master=win, data=base64.b64encode(buf.getvalue())))
-        return keep[-1]
-
+    # 그림을 쓰지 않는 가벼운 모양. (둥근 모서리를 그림으로 그리면 Windows에서 창을 움직일 때 버벅였다.)
     def flat(name, fg, bg, hover, off, bold=False, pad=(14, 7), size=11):
-        style.configure(name, background=bg, foreground=fg, borderwidth=0, relief="flat", padding=pad, font=(font, size, "bold" if bold else "normal"))
-        style.map(name, background=[("disabled", off), ("pressed", hover), ("active", hover)], foreground=[("disabled", "#8a968f" if fg != "white" else "white")])
+        style.configure(name, background=bg, foreground=fg, borderwidth=0, relief="flat", padding=pad, anchor="center",
+                        font=(font, size, "bold" if bold else "normal"))
+        style.map(name, background=[("disabled", off), ("pressed", hover), ("active", hover)],
+                  foreground=[("disabled", "#8a968f" if fg != "white" else "white")])
 
-    buttons = (("TButton", "bg", "soft", False, (12, 2), 11), ("Card.TButton", "card", "soft", False, (12, 2), 11),
-               ("Primary.TButton", "bg", "accent", True, (18, 8), 13), ("Wide.Card.TButton", "card", "soft", False, (14, 3), 11))
-    if Image is None:
-        for name, back, tone, bold, pad, size in buttons:
-            flat(name, "white" if tone == "accent" else T["ink"], T[tone], T[tone + "_hover"], T[tone + "_off"], bold, pad, size)
-        style.configure("Card.TFrame", background=T["card"], relief="solid", borderwidth=1)
-        style.configure("Seg.TRadiobutton", padding=(12, 6))
-        return style
-    try:
-        for i, (name, back, tone, bold, pad, size) in enumerate(buttons):
-            elem = "B%d.bg" % i
-            style.element_create(elem, "image", shape(T[tone], T[back], 10), ("disabled", shape(T[tone + "_off"], T[back], 10)),
-                                 ("pressed", shape(T[tone + "_hover"], T[back], 10)), ("active", shape(T[tone + "_hover"], T[back], 10)),
-                                 border=12, sticky="nsew")
-            style.layout(name, [(elem, {"sticky": "nsew", "children": [("Button.padding", {"sticky": "nsew", "children": [
-                ("Button.label", {"sticky": "nsew"})]})]})])
-            style.configure(name, foreground="white" if tone == "accent" else T["ink"], background=T[back], padding=pad, anchor="center",
-                            font=(font, size, "bold" if bold else "normal"), borderwidth=0)
-            style.map(name, foreground=[("disabled", "white" if tone == "accent" else "#8a968f")], background=[("active", T[back])])
-        style.element_create("Card.bg", "image", shape(T["card"], T["bg"], 14, T["line"]), border=18, sticky="nsew")
-        style.layout("Card.TFrame", [("Card.bg", {"sticky": "nsew"})])
-        style.configure("Card.TFrame", background=T["card"])
-        style.element_create("Seg.bg", "image", shape(T["bg"], T["bg"], 10, T["line"]), ("selected", shape(T["accent"], T["bg"], 10)),
-                             ("active", shape(T["soft"], T["bg"], 10, T["line"])), border=12, sticky="nsew")
-        style.layout("Seg.TRadiobutton", [("Seg.bg", {"sticky": "nsew", "children": [("Radiobutton.padding", {"sticky": "nsew", "children": [
-            ("Radiobutton.label", {"sticky": "nsew"})]})]})])
-        style.configure("Seg.TRadiobutton", padding=(12, 2), background=T["bg"], anchor="center")
-        style.map("Seg.TRadiobutton", foreground=[("selected", "white")], background=[("active", T["bg"])])
+    for name, tone, bold, pad, size in (("TButton", "soft", False, (12, 5), 11), ("Card.TButton", "soft", False, (12, 5), 11),
+                                        ("Primary.TButton", "accent", True, (18, 10), 13), ("Wide.Card.TButton", "soft", False, (14, 6), 11)):
+        flat(name, "white" if tone == "accent" else T["ink"], T[tone], T[tone + "_hover"], T[tone + "_off"], bold, pad, size)
+    style.configure("Card.TFrame", background=T["card"], relief="solid", borderwidth=1, bordercolor=T["line"])
+    try:  # 탭·AI 선택 단추: 동그라미 표시 없이 색으로 선택을 보여 준다
+        style.layout("Seg.TRadiobutton", [("Radiobutton.padding", {"sticky": "nsew", "children": [("Radiobutton.label", {"sticky": "nsew"})]})])
     except Exception:
         pass
+    style.configure("Seg.TRadiobutton", padding=(14, 6), background=T["soft"], foreground=T["ink"], anchor="center", relief="flat")
+    style.map("Seg.TRadiobutton", background=[("selected", T["accent"]), ("active", T["soft_hover"])],
+              foreground=[("disabled", "#8a968f"), ("selected", "white")])
     return style
 
 
