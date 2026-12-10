@@ -1,12 +1,12 @@
 {
- "version": "2026.12.10.6",
+ "version": "2026.12.10.7",
  "exe": 2,
  "min_exe": 2,
- "notes": "수업 화면 한 화면 맞춤, 파일 이름(과목_단원_차시), 단원·차시 칸",
+ "notes": "캡처한 그림을 Ctrl+V로 수업 자료에 바로 넣기",
  "files": {
   "studio.py": {
-   "sha256": "10aa21181cbad23884c906b2e0a5edd0735971dcb0e91e1df08393b4b97bc080",
-   "size": 120149
+   "sha256": "39a488004c9f49c40083e7d8141e3d3224c17ad35df65e93960ad4a0343648de",
+   "size": 122108
   },
   "lesson_core.py": {
    "sha256": "cf35e496eaeedeb0d05cbd6a047ef2c358ddafd8af027f78d2f49bdf48ea47d3",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "a7fa67b8269ba1e335cb055a0880add9bd44a25b076c3d5ff1e64fabcf8ef503",
+   "sha256": "3b4194f289ab79b3fd26e635777545f0b9f5d8ce3364b40472d5cbe7f8999d6c",
    "size": 37
   }
  }

@@ -1798,7 +1798,7 @@ def main():
                          highlightthickness=1, highlightbackground=THEME["line"], highlightcolor=THEME["accent"],
                          selectbackground=THEME["soft_hover"], selectforeground=THEME["ink"], activestyle="none")
     listbox.pack(fill="both", expand=True, pady=8)
-    empty = tk.Label(listbox, text="＋\n여기에 파일을 놓거나\n‘자료 추가’를 누르세요\n\nPDF · PPTX · DOCX · HWPX · 그림 · TXT", background="#f7f9f6",
+    empty = tk.Label(listbox, text="＋\n여기에 파일을 놓거나\n‘자료 추가’를 누르세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · HWPX · 그림 · TXT", background="#f7f9f6",
                      foreground=THEME["muted"], font=("맑은 고딕", 11), justify="center")
     empty.place(relx=0.5, rely=0.5, anchor="center")
 
@@ -1815,6 +1815,42 @@ def main():
         status.set("수업 자료 %d개" % len(files) + (" · 추가할 수 없는 파일: " + ", ".join(rejected) if rejected else ""))
         if files:
             empty.place_forget()
+
+    paste_dir = Path(tempfile.gettempdir()) / "lessonstudio-paste"
+
+    def paste_files(event=None):
+        """Ctrl+V: 캡처한 그림이나 복사한 파일을 수업 자료에 넣는다."""
+        if event is not None and event.widget.winfo_class() in ("TEntry", "Entry", "Text", "TCombobox", "TSpinbox"):
+            return None                      # 글을 쓰는 칸에서는 평소처럼 글 붙여넣기
+        if page.get() != "main" or busy_since[0]:
+            return None
+        try:
+            from PIL import ImageGrab
+            got = ImageGrab.grabclipboard()
+        except Exception:
+            got = None
+        if isinstance(got, list):            # 탐색기에서 복사한 파일
+            add_files([p for p in got if isinstance(p, str)])
+            return "break"
+        if got is None:
+            status.set("붙여넣을 그림이 없습니다. 화면을 캡처(Win+Shift+S)하거나 그림을 복사한 뒤 Ctrl+V를 눌러 주세요.")
+            return "break"
+        try:
+            paste_dir.mkdir(parents=True, exist_ok=True)
+            n = 1
+            while (paste_dir / ("캡처_%s_%d.png" % (time.strftime("%m%d_%H%M%S"), n))).exists():
+                n += 1
+            target = paste_dir / ("캡처_%s_%d.png" % (time.strftime("%m%d_%H%M%S"), n))
+            got.convert("RGB").save(target, "PNG")
+            add_files([target])
+            status.set("캡처한 그림을 수업 자료에 넣었습니다. (수업 자료 %d개)" % len(files))
+        except Exception as exc:
+            status.set("그림을 붙여넣지 못했습니다: %s" % exc)
+        return "break"
+    for seq in ("<Control-v>", "<Control-V>"):
+        win.bind_all(seq, paste_files, add="+")
+    listbox.bind("<Button-1>", lambda e: listbox.focus_set(), add="+")
+    empty.bind("<Button-1>", lambda e: listbox.focus_set())
 
     def pick_files():
         add_files(filedialog.askopenfilenames(title="수업 자료", filetypes=[
@@ -2301,7 +2337,7 @@ def main():
         enable_drop(empty, add_files)
     else:
         hint.configure(text="교과서·PPT·활동지를 넣으세요. 한 차시 분량만 넣으면 더 빨라요.")
-        empty.configure(text="＋\n‘자료 추가’를 눌러 파일을 넣으세요\n\nPDF · PPTX · DOCX · HWPX · 그림 · TXT")
+        empty.configure(text="＋\n‘자료 추가’를 눌러 파일을 넣으세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · HWPX · 그림 · TXT")
     check_connection()
     poll()
     win.mainloop()
