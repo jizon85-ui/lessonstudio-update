@@ -1050,6 +1050,7 @@ class Job:
         self.must, self.worksheet = must, worksheet
         self.profiles, self.preferences, self.notes = profiles or [], preferences, notes
         self.pictures, self.flags = pictures or [], flags or {}
+        self.unit = self.period = self.content = ""
         self.log = log or (lambda msg: None)
         self.report, self.times = [], {}
 
@@ -1839,14 +1840,29 @@ def main():
     ttk.Combobox(row, textvariable=subject, values=[core.SUBJECT_AUTO] + list(core.SUBJECTS)).grid(row=0, column=1, sticky="we", padx=(10, 0))
     ttk.Label(row, text="대상 학년", style="Card.TLabel").grid(row=1, column=0, sticky="w", pady=(8, 0))
     grade = tk.StringVar(value=settings.get("grade") or "초6")
-    ttk.Combobox(row, textvariable=grade, values=GRADES, width=9).grid(row=1, column=1, sticky="w", padx=(10, 0), pady=(8, 0))
-    ttk.Label(row, text="주제·요청 (선택)", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=(8, 0))
+    line = tk.Frame(row, background=THEME["card"])
+    line.grid(row=1, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
+    ttk.Combobox(line, textvariable=grade, values=GRADES, width=7).pack(side="left")
+    unit, period = tk.StringVar(value=settings.get("unit") or ""), tk.StringVar()
+    ttk.Entry(line, textvariable=unit, width=5).pack(side="left", padx=(12, 2))
+    ttk.Label(line, text="단원", style="Card.TLabel").pack(side="left")
+    ttk.Entry(line, textvariable=period, width=5).pack(side="left", padx=(10, 2))
+    ttk.Label(line, text="차시", style="Card.TLabel").pack(side="left")
+    name_hint = tk.StringVar()
+
+    def show_name(*_):
+        name_hint.set("파일 이름: " + core.lesson_filename(subject.get(), unit.get(), period.get(), request.get() or "내용") + ".html")
+    ttk.Label(row, text="주제·내용 (선택)", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=(8, 0))
     request = tk.StringVar()
     ttk.Entry(row, textvariable=request).grid(row=2, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
     ttk.Label(row, text="영상 주소 (선택)", style="Card.TLabel").grid(row=3, column=0, sticky="w", pady=(8, 0))
     video = tk.StringVar()
     ttk.Entry(row, textvariable=video).grid(row=3, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
     ttk.Label(row, text="https 주소를 넣으면 ‘영상 보기’ 단계가 생겨요(볼 때 인터넷 필요).", style="Card.Small.TLabel", justify="left").grid(row=4, column=0, columnspan=2, sticky="w", pady=(2, 0))
+    ttk.Label(row, textvariable=name_hint, style="Card.Small.TLabel", justify="left").grid(row=5, column=0, columnspan=2, sticky="w", pady=(2, 0))
+    for v in (subject, unit, period, request):
+        v.trace_add("write", show_name)
+    show_name()
 
     def choose(title, table, auto, selected, key):
         d = tk.Toplevel(win)
@@ -2070,13 +2086,16 @@ def main():
     body_for_primary = row
 
     # --- 만들기
-    def save_html(html, summary, guide=""):
-        path = filedialog.asksaveasfilename(title="수업 파일", defaultextension=".html", initialfile="수준별_수업.html",
-                                            filetypes=[("수업 파일", "*.html")])
+    def save_html(html, summary, guide="", name=""):
+        folder = settings.get("save_dir") or ""
+        path = filedialog.asksaveasfilename(title="수업 파일", defaultextension=".html", initialfile=(name or "수업") + ".html",
+                                            filetypes=[("수업 파일", "*.html")], **({"initialdir": folder} if folder and os.path.isdir(folder) else {}))
         if not path:
             status.set("저장하지 않았습니다. 만든 수업은 보관해 두었으니 아래 ‘마지막 수업 다시 저장’으로 언제든 저장할 수 있어요.")
             return
         Path(path).write_text(html, encoding="utf-8")
+        settings["save_dir"] = str(Path(path).parent)
+        save_settings(settings)
         if guide:
             try:
                 Path(path).with_name(Path(path).stem + "_교사용 안내.txt").write_text(
@@ -2110,11 +2129,14 @@ def main():
 
     LAST_HTML, LAST_GUIDE = ROOT / "last_lesson.html", ROOT / "last_guide.txt"
 
-    def keep_last(html, guide):
+    LAST_NAME = ROOT / "last_name.txt"
+
+    def keep_last(html, guide, name=""):
         """만든 수업을 보관한다. 저장 창을 실수로 닫아도 다시 만들 필요가 없게."""
         try:
             LAST_HTML.write_text(html, encoding="utf-8")
             LAST_GUIDE.write_text(guide or "", encoding="utf-8")
+            LAST_NAME.write_text(name or "", encoding="utf-8")
         except OSError:
             pass
 
@@ -2122,10 +2144,11 @@ def main():
         try:
             html = LAST_HTML.read_text(encoding="utf-8")
             guide = LAST_GUIDE.read_text(encoding="utf-8") if LAST_GUIDE.exists() else ""
+            name = LAST_NAME.read_text(encoding="utf-8").strip() if LAST_NAME.exists() else ""
         except OSError:
             messagebox.showinfo(APP, "보관된 수업이 없습니다.")
             return
-        save_html(html, "마지막으로 만든 수업입니다.", guide)
+        save_html(html, "마지막으로 만든 수업입니다.", guide, name)
 
     # --- 활동안 화면(탭). 다른 탭으로 가도 내용이 남아 있다.
     current = {}
@@ -2163,20 +2186,21 @@ def main():
             lesson, js, css = job.build(plan, mask_names(feedback, load_profiles()))
             html = job.html(lesson, js, css)
             guide = unmask_names(core.teacher_guide(lesson), load_profiles()) if job.profiles else ""
-            keep_last(html, guide)
+            name = core.lesson_filename(job.subject, job.unit, job.period, job.content or lesson.get("title"))
+            keep_last(html, guide, name)
             save_history(plan)
             log_timing(provider.get(), settings["speed"], job.times, len(job.pictures), len(job.chosen(plan)))
-            return html, guide
+            return html, guide, name
 
         def done(result):
-            html, guide = result
+            html, guide, name = result
             total = sum(job.times.values())
             summary = "제작 시간 " + clock(total) + " (" + ", ".join("%s %s" % (k, clock(v)) for k, v in job.times.items()) + ")"
             if job.report:
                 summary += "\n자동 처리: " + " / ".join(job.report[:6])
             last_button.state(["!disabled"])
             notify("수업이 완성됐어요", "저장할 곳을 골라 주세요.")
-            save_html(html, summary, guide)
+            save_html(html, summary, guide, name)
         busy(work, done, "피드백을 반영해 수업을 만드는 중…")
     button(lower, "이 내용으로 수업 완성", go, style="Primary.TButton").pack(fill="x", pady=(4, 0))
 
@@ -2197,6 +2221,10 @@ def main():
         settings["provider"], settings["grade"] = provider.get(), grade.get()
         want_writing = settings["writing"] = bool(writing.get())
         want_subject = settings["subject"] = subject.get().strip()[:30]
+        want_unit, want_period = unit.get().strip()[:12], period.get().strip()[:12]
+        settings["unit"] = want_unit
+        where = " ".join(x for x in (want_unit and (want_unit + ("단원" if want_unit.isdigit() else "")),
+                                     want_period and (want_period + ("차시" if want_period.isdigit() else ""))) if x)
         save_settings(settings)
         must_text = must_box.get("1.0", "end").strip()
         want_video = video.get().strip()
@@ -2207,7 +2235,7 @@ def main():
             messagebox.showinfo(APP, "‘활동지를 그대로 옮기기’를 쓰려면 먼저 활동지 파일을 자료에 넣어 주세요.")
             return
         if not files and not request.get().strip() and not must_text:
-            save_html(example_html(), "내장 예시 수업(교실 분리배출)입니다. AI를 쓰지 않고 바로 만들었어요.")
+            save_html(example_html(), "내장 예시 수업(교실 분리배출)입니다. AI를 쓰지 않고 바로 만들었어요.", name="예시_교실분리배출")
             return
         if not {"Claude": find_claude, "ChatGPT": find_codex, "Gemini": find_agy}[provider.get()]():
             messagebox.showinfo(APP, "먼저 선택한 AI 계정을 연결해 주세요.")
@@ -2220,9 +2248,11 @@ def main():
 
         def work():
             notes, pictures = read_sources(files, folder)
-            job = Job(ask, grade.get(), mask_names(request.get().strip(), profiles), profiles_for_ai(profiles),
+            topic = request.get().strip()
+            job = Job(ask, grade.get(), mask_names((("[%s] " % where) if where else "") + topic, profiles), profiles_for_ai(profiles),
                       mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles),
                       notes, pictures, flags, log, mask_names(must_text, profiles), worksheet.get(), want_writing, want_subject, want_video)
+            job.unit, job.period, job.content = want_unit, want_period, topic
             holder["job"] = job
             return job.plan(load_history())
 

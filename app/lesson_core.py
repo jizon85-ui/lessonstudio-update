@@ -34,6 +34,7 @@ def activity_count(profiles=None, writing=True):
 
 
 TIME_RULE = (
+    "[한 화면] 단계마다 화면이 스크롤 없이 한눈에 들어와야 한다. 한 문제에 보기는 4개 이하, 지시문은 한 줄, 보기 낱말은 짧게 쓴다. 양이 많으면 한 화면에 몰지 말고 rounds로 나눈다.\n"
     "[수업 분량 · 반드시 지킨다] 학생 한 명이 태블릿 한 대로 도입부터 퀴즈까지 하면 10분 이상 걸려야 한다. "
     "전개 활동은 %d개이고, 한 활동은 1분 30초쯤 걸리게 내용을 채운다: 고르기·듣고 고르기·연결·표시·붙이기는 문제 3~4개(rounds)로, "
     "분류는 조각 5~6개, 순서 배열은 4~5개, 연결은 3~4쌍으로 한다. 같은 문제를 되풀이하지 말고 쉬운 것에서 조금씩 어려워지게 한다. 퀴즈는 3문항."
@@ -194,6 +195,7 @@ CUSTOM_JS_n: function(root, api, data){ 여기 } 안에 들어갈 본문만 쓴�
 - 이 차시에서만 할 수 있는 조작과 그 결과의 변화를 보여 준다(예: 조건을 바꾸면 장면이 달라진다, 그림 속 물건을 눌러 상태를 바꾼다, 모은 것으로 결과물이 완성된다). 객관식 카드 고르기로 끝내지 않는다.
 - 학생이 여러 번 조작해야 완성되게 한다(3번 이상). 조작할 때마다 화면에 변화가 남고, 완성된 결과는 다음으로 넘어갈 때까지 그대로 보인다. 틀린 조작에는 api.hint로 어디를 볼지 알려 준다.
 - '다시 하기'는 프로그램이 이 함수를 처음부터 다시 실행해 처리한다. 상태는 함수 안 변수에만 둔다.
+- 화면은 스크롤 없이 한눈에 들어와야 한다. 프로그램이 화면이 넘치면 글자 크기를 줄여 맞추므로, 크기는 px·vh 대신 em으로 쓰고 그림은 api.art로 넣는다. 한 화면에 요소를 너무 많이 쌓지 않는다.
 - 탭만으로 완수할 수 있어야 한다. 표적은 56px 이상. 타이머·자동 진행·외부 자원·alert·innerHTML에 외부 문자열 넣기 금지.
 - 한 활동에 100줄 안팎. 주석은 쓰지 않는다.'''
 
@@ -1050,6 +1052,25 @@ def teacher_guide(lesson):
             n += 1
             lines.append("활동 %d. %s [%s] → %s" % (n, s.get("title", ""), ENGINE_NAMES.get(s.get("engine"), ""), s.get("for") or "모두"))
     return "\n".join(lines)
+
+
+def lesson_filename(subject, unit, period, content):
+    """'과학_7단원_3차시(내용)' 꼴의 파일 이름(확장자 없음). 비어 있는 부분은 뺀다."""
+    def clean(v, limit):
+        return re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", _text(v)).strip(" ._")[:limit]
+    subject = clean(subject, 20)
+    if subject == SUBJECT_AUTO or subject.startswith("자동"):
+        subject = ""
+    subject = subject.split("(")[0].strip()
+    unit, period, content = clean(unit, 12), clean(period, 12), clean(content, 30)
+    if unit and re.fullmatch(r"\d+", unit):
+        unit += "단원"
+    if period and re.fullmatch(r"\d+(?:[-~]\d+)?", period):
+        period += "차시"
+    name = "_".join(x for x in (subject, unit, period) if x)
+    if content:
+        name = "%s(%s)" % (name, content) if name else content
+    return name or "수업"
 
 
 def plan_text(plan):

@@ -1,24 +1,24 @@
 {
- "version": "2026.12.10.5",
+ "version": "2026.12.10.6",
  "exe": 2,
  "min_exe": 2,
- "notes": "화면을 그림 없이 가볍게 그리도록 변경",
+ "notes": "수업 화면 한 화면 맞춤, 파일 이름(과목_단원_차시), 단원·차시 칸",
  "files": {
   "studio.py": {
-   "sha256": "aefcb8cde961e6b666d538ed56db399f8645be765950fd4a091d703aa0096ccd",
-   "size": 118084
+   "sha256": "10aa21181cbad23884c906b2e0a5edd0735971dcb0e91e1df08393b4b97bc080",
+   "size": 120149
   },
   "lesson_core.py": {
-   "sha256": "de4f0bdbcb00df38cfc6b25ba7185304a70acd2ffbdeb9bc6816bc0af5683a74",
-   "size": 63194
+   "sha256": "cf35e496eaeedeb0d05cbd6a047ef2c358ddafd8af027f78d2f49bdf48ea47d3",
+   "size": 64551
   },
   "updater.py": {
    "sha256": "dec561e9c5f15a7ec81ac2b8257a11dabd8d6ac7958e276fe46363a54a7379c2",
    "size": 5201
   },
   "lesson_template.html": {
-   "sha256": "27816f7328878056b00a782e2dd1ebf54d492648e2943aef10e4670b68e4811e",
-   "size": 55100
+   "sha256": "b7599ef2f9e96e2ee78f3458d7e6b1c07a3b101be711904f43751c0d81dde4fc",
+   "size": 58131
   },
   "example_lesson.json": {
    "sha256": "17546c100bbf8b4b58555a1f6d56de675456cc70593c06aa0696694fe3d78a36",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "6a486c10e61314377467a3fe6785416ab2ee0388e52886ae5fffdadad95b8890",
+   "sha256": "a7fa67b8269ba1e335cb055a0880add9bd44a25b076c3d5ff1e64fabcf8ef503",
    "size": 37
   }
  }
