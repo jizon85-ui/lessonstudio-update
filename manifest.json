@@ -1,0 +1,44 @@
+{
+ "version": "2026.12.10.3",
+ "exe": 2,
+ "min_exe": 2,
+ "notes": "과목 선택, 수학·실험·악기 활동, 활동안 탭, 알림, 온라인 업데이트",
+ "files": {
+  "studio.py": {
+   "sha256": "f448465c27c1c2b3be18b4e42c92dd0a1cca9375b407da0a8f9c0d77ac1e0c8d",
+   "size": 118211
+  },
+  "lesson_core.py": {
+   "sha256": "de4f0bdbcb00df38cfc6b25ba7185304a70acd2ffbdeb9bc6816bc0af5683a74",
+   "size": 63194
+  },
+  "updater.py": {
+   "sha256": "dec561e9c5f15a7ec81ac2b8257a11dabd8d6ac7958e276fe46363a54a7379c2",
+   "size": 5201
+  },
+  "lesson_template.html": {
+   "sha256": "27816f7328878056b00a782e2dd1ebf54d492648e2943aef10e4670b68e4811e",
+   "size": 55100
+  },
+  "example_lesson.json": {
+   "sha256": "17546c100bbf8b4b58555a1f6d56de675456cc70593c06aa0696694fe3d78a36",
+   "size": 16347
+  },
+  "teaching.txt": {
+   "sha256": "c860c4b70000045b0fd1f362f6ac52fddb4dba33068e0e6ab17d3fe12deed0a0",
+   "size": 7759
+  },
+  "pdfpages.ps1": {
+   "sha256": "5e2e4b1e26de0689d47589c283b7b70f9b9db9c9c4e050c883e1cba0ffa0984a",
+   "size": 2059
+  },
+  "icon.ico": {
+   "sha256": "c9cfa13b3808b9904efa2e612525b81be6751e5c5de7df03e67b4adb5ddfa0b8",
+   "size": 17102
+  },
+  "version.json": {
+   "sha256": "60b6afcdd1115e728638bbb6f092c25bac4921672f2de08e3df11f0d7ebf46c7",
+   "size": 37
+  }
+ }
+}

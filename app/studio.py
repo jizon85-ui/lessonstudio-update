@@ -1,0 +1,2273 @@
+# -*- coding: utf-8 -*-
+"""수업공방 · 특수학교 수업 제작 (빠른 생성 구조)
+
+미리 만든 활동 틀(lesson_template.html)에 AI가 내용(JSON)과 대표 활동 하나만 채워 넣는다.
+- 형식 오류는 문제 있는 부분만 다시 요청한다(부분 보정).
+- 활동안과 수업 제작에 서로 다른 모델·effort를 쓴다.
+- 수업 제작 단계에는 활동안에서 고른 그림만 보낸다.
+- 응답을 스트리밍으로 받아 진행 상황을 보여 준다.
+"""
+import base64
+import io
+import json
+import mimetypes
+import os
+import queue
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import webbrowser
+import zipfile
+from pathlib import Path
+from xml.etree import ElementTree
+
+import lesson_core as core
+import updater
+
+try:
+    from PIL import Image
+except Exception:  # Pillow가 없어도 동작하되 그림을 줄이지 못한다
+    Image = None
+
+APP = "수업공방 · 특수학교 수업 제작"
+HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+VERSION = updater.read_version(HERE)[0]
+BUNDLED_EXE = updater.read_version(os.getenv("LESSONSTUDIO_BUNDLED") or HERE)[1]
+ROOT = Path(os.getenv("LOCALAPPDATA") or Path.home() / ".local" / "share") / "LessonStudio"
+ROOT.mkdir(parents=True, exist_ok=True)
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
+MAX_IMAGES, MAX_BYTES, MAX_TEXT = 40, 60 * 1024 * 1024, 60000
+SEND_BUDGET = 7 * 1024 * 1024       # claude -p 표준 입력 한도(10MB)보다 넉넉히 작게
+BUILD_IMAGES = 8                    # 수업 제작 단계에 보내는 그림 수 상한
+
+SPEEDS = {
+    "빠르게 (권장)": {"plan": ("haiku", "low"), "build": ("sonnet", "low")},
+    "균형": {"plan": ("sonnet", "low"), "build": ("sonnet", "medium")},
+    "꼼꼼하게": {"plan": ("sonnet", "medium"), "build": ("opus", "medium")},
+}
+DEFAULTS = {"provider": "Claude", "speed": "빠르게 (권장)", "timeout_min": 15, "grade": "초6",
+            "plan_model": "", "plan_effort": "", "build_model": "", "build_effort": "", "gemini_model": "", "gpt_model": ""}
+GRADES = ["초1", "초2", "초3", "초4", "초5", "초6", "중학생", "고등학생", "전공과"]
+KINDS = ["자폐성 장애", "발달장애", "지적장애", "지체장애", "청각장애", "시각장애", "중복장애"]
+
+AUTO_ACTIVITY, AUTO_SUPPORT = "교과서에 맞게", "자동 추천"
+PRESETS = {
+    "교과서에 맞게": "자료에서 목표와 장면을 직접 찾아 가장 적합한 대표 활동을 고른다. 교사가 고르지 않아도 조작 방식이 서로 다른 활동을 "
+                "풍부하게 구성한다. 누구나 하는 공통 활동을 바탕으로 하고 학생 차이가 큰 부분에는 맞춤 활동을 더한다.",
+    "그림 크게 보기": "그림의 중요한 부분을 잘라 크게 제시한다. 살펴본 뒤 다른 장면에 적용한다.",
+    "연결·짝짓기": "의미 있는 짝을 연결하는 활동(connect)을 한 번 포함한다.",
+    "오려 붙이기": "분리된 원본 조각을 골라 필요한 자리에 붙여 장면을 완성한다(paste).",
+    "색칠·표시하기": "그림에서 해당하는 부분을 눌러 색칠하거나 표시를 남긴다(mark).",
+    "말 대신 그림으로": "그림이나 낱말을 골라 요구나 생각을 문장으로 전달하는 활동(express)을 포함한다.",
+    "생활 속 문제 해결": "교과서에서 알아낸 단서를 새로운 생활 장면에 적용해 학생이 문제를 직접 고치게 한다.",
+    "순서 배열하기": "장면을 시간 또는 절차 순서로 배열하고 전체 흐름을 다시 확인한다(order).",
+    "분류함에 담기": "판단 기준을 발견한 후 사물을 범주별 통에 담는다(sort).",
+    "장면 속 단서 찾기": "교과서 장면 안의 근거를 직접 표시하고 그 단서로 판단한다(mark).",
+    "전후 비교·실험": "버튼으로 상태를 바꿔 이전과 이후를 비교한다(compare). 또는 대표 활동에서 조건을 직접 바꾼다.",
+    "따라쓰기·그리기": "목표 낱말이나 모양 위에 직접 쓰고 지우거나 본과 비교한다(trace).",
+    "소리 듣고 탐색하기": "음성으로 들려주는 낱말이나 특징 설명을 듣고 알맞은 그림을 고른다(listen). 글자 단서도 함께 준다.",
+    "역할놀이·대화": "상황 속 역할을 맡아 그림·낱말을 골라 상대에게 전달한다.",
+    "이야기 이어 만들기": "장면을 골라 앞뒤 사건을 이어 보고 완성한 이야기를 다시 듣는다.",
+    "장면 속 오류 고치기": "그림에서 어울리지 않는 행동이나 사물을 찾아 직접 바꾼다.",
+    "낱말·문장 조립": "그림이나 낱말을 차례로 골라 의미가 통하는 문장을 구성하고 다시 듣는다(express).",
+    "수량·크기 비교": "직접 세거나 나란히 놓아 양과 크기를 비교한다.",
+    "리듬 따라 두드리기": "시각 신호에 맞추어 두드리며 빠르기를 스스로 조절한다(자동 진행 없이).",
+    "악기 체험": "화면의 장구·북·실로폰·건반·기타를 눌러 소리를 내고 교과서의 장단이나 가락을 순서대로 연주한다(instrument).",
+    "수학 문제 풀기": "그림을 눌러 세고 숫자판으로 답하는 문제를 3~4개 이어서 푼다(math).",
+    "모의 실험": "조건을 골라 실험하고 결과를 비교한다(lab). 교과서에 나온 실험만 쓴다.",
+}
+SUPPORTS = {
+    "자동 추천": "저장된 학생 관찰을 먼저 반영한다. 관찰이 없으면 큰 그림·짧은 안내·단순한 터치로 시작한다.",
+    "큰 버튼·두 번 터치": "정밀한 드래그 없이 모든 과제를 완수하게 한다. 대표 활동도 탭만으로 끝낼 수 있게 한다.",
+    "한 단계씩": "한 번에 지시 한 가지와 핵심 장면만 제시한다.",
+    "그림·음성 안내": "문해 또는 발화를 요구하지 않고 그림과 한국어 음성으로 풀 수 있게 한다.",
+    "보기 두 개부터": "선택지를 두 개부터 제공한다. 보기는 쉬운 것부터 적는다.",
+    "시선·가리키기": "선택지를 적게, 서로 뚜렷이 다르게 하여 파트너가 대신 눌러 응답을 기록할 수 있게 한다.",
+    "그림 의사소통판": "기능성 그림과 낱말로 요청·거절·선택을 표현하는 개방형 고르기를 넣는다.",
+    "쉬운 낱말": "한 문장에 행동 하나를 담고 추상어를 친숙한 어휘로 바꾼다.",
+    "시범 먼저 보기": "대표 활동에 시범을 다시 볼 수 있는 버튼을 둔다.",
+    "같은 방식 반복": "익숙한 조작을 유지하며 예시만 바꿔 일반화한다. 같은 활동 틀을 두 번 쓴다.",
+    "시각 일정표": "각 단계 제목을 짧고 일관되게 써서 순서를 예측할 수 있게 한다.",
+    "높은 명암 대비": "그림을 직접 그릴 때 윤곽을 굵게, 배경과 대비를 높인다.",
+    "움직임 줄이기": "대표 활동에 깜빡임과 자동 애니메이션을 쓰지 않는다.",
+    "무음·자막 중심": "음성 없이도 풀 수 있게 모든 단서를 그림과 글로 준다.",
+    "실수 되돌리기": "대표 활동에 되돌리기 버튼을 둔다.",
+    "쉬어가기": "한 단계가 짧게 끝나도록 과제를 작게 나눈다.",
+}
+REVISIONS = ["그대로 만들기", "보기 수를 줄여 주세요", "원본 그림을 더 크게 써 주세요", "활동을 더 쉽게 해 주세요", "생활 속 적용 활동을 늘려 주세요"]
+
+
+class Cancelled(Exception):
+    pass
+
+
+def resource(name):
+    return HERE / name
+
+
+def load_settings():
+    data = dict(DEFAULTS)
+    try:
+        data.update(json.loads((ROOT / "settings.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+    if data["speed"] not in SPEEDS:
+        data["speed"] = DEFAULTS["speed"]
+    return data
+
+
+def save_settings(data):
+    (ROOT / "settings.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def stage_model(settings, stage):
+    """단계(plan/build)에 쓸 (모델, effort). settings.json의 직접 지정이 빠르기 설정보다 우선한다."""
+    model, effort = SPEEDS[settings["speed"]]["plan" if stage == "plan" else "build"]
+    key = "plan" if stage == "plan" else "build"
+    return settings.get(key + "_model") or model, settings.get(key + "_effort") or effort
+
+
+# ChatGPT(Codex)에서 고를 수 있는 모델. 2026-12 OpenAI 모델 안내 기준. 빈 값은 계정 기본 모델.
+GPT_AUTO = "자동 (계정 기본 모델)"
+GPT_MODELS = {GPT_AUTO: "", "GPT-6.2 Astra (가장 꼼꼼함)": "gpt-6.2-astra", "GPT-6.2 Sol (일반 작업)": "gpt-6.2-sol",
+              "GPT-6.1 Terra (빠름)": "gpt-6.1-terra", "GPT-6 Luna (가장 가벼움)": "gpt-6-luna"}
+
+
+def gpt_label(model_id):
+    for label, value in GPT_MODELS.items():
+        if value == model_id:
+            return label
+    return model_id or GPT_AUTO
+
+
+EFFORT_KO = {"minimal": "아주 낮음", "low": "낮음", "medium": "보통", "high": "높음", "xhigh": "아주 높음", "max": "최대"}
+
+
+def gemini_wants_pro(model, stage, speed):
+    """Gemini 자동 선택에서 Pro를 쓸지. 수업 제작 단계에서 '균형' 이상일 때만 Pro."""
+    return model == "opus" or (model == "sonnet" and stage == "build" and speed != "빠르게 (권장)")
+
+
+def speed_text(provider, speed, settings, gemini_model="", gpt_model=""):
+    """설정 창에 보여 줄, 선택한 AI에서 실제로 쓰이는 모델 설명."""
+    chosen = dict(settings, speed=speed)
+    rows = []
+    for title, stage in (("활동안", "plan"), ("수업 제작", "build")):
+        model, effort = stage_model(chosen, stage)
+        if provider == "ChatGPT":
+            name = gpt_label(gpt_model).split(" (")[0] if gpt_model else "ChatGPT 기본 모델"
+        elif provider == "Gemini":
+            name = gemini_model or ("Gemini Pro" if gemini_wants_pro(model, stage, speed) else "Gemini Flash")
+        else:
+            name = "Claude " + model.capitalize()
+        rows.append("%s: %s · 생각 깊이 %s" % (title, name, EFFORT_KO.get(effort, effort)))
+    if provider == "ChatGPT":
+        rows.append("ChatGPT는 아래에서 고른 모델을 두 단계에 똑같이 쓰고, 빠르기는 생각 깊이로 조절합니다.")
+    return "\n".join(rows)
+
+
+# ---------------------------------------------------------------- 수업 자료 읽기
+
+def run_quiet(args, **kwargs):
+    kwargs.setdefault("capture_output", True)
+    kwargs.setdefault("encoding", "utf-8")
+    kwargs.setdefault("errors", "replace")
+    kwargs.setdefault("creationflags", NO_WINDOW)
+    return subprocess.run(args, **kwargs)
+
+
+def _xml_text(data):
+    try:
+        tree = ElementTree.fromstring(data)
+    except ElementTree.ParseError:
+        return ""
+    lines, cur = [], []
+    for node in tree.iter():
+        tag = node.tag.rsplit("}", 1)[-1]
+        if tag == "t" and node.text:
+            cur.append(node.text)
+        elif tag in ("p", "br") and cur:
+            lines.append("".join(cur))
+            cur = []
+    if cur:
+        lines.append("".join(cur))
+    return "\n".join(x.strip() for x in lines if x.strip())
+
+
+def read_sources(files, folder):
+    """파일들을 읽어 (본문 메모, 그림 목록)을 돌려준다. 그림: [{"n":번호,"label":설명,"path":Path}]"""
+    folder = Path(folder)
+    notes, pictures = [], []
+
+    def add(data, suffix, label):
+        if len(pictures) >= MAX_IMAGES or sum(p["path"].stat().st_size for p in pictures) + len(data) > MAX_BYTES:
+            raise ValueError("한 차시에 사용할 그림을 40장·60MB 이내로 줄여 주세요.")
+        n = len(pictures) + 1
+        path = folder / ("image%03d%s" % (n, suffix))
+        path.write_bytes(data)
+        pictures.append({"n": n, "label": label, "path": path})
+        return n
+
+    def numkey(name):
+        return [int(x) for x in re.findall(r"\d+", name)]
+
+    for file in map(Path, files):
+        ext = file.suffix.lower()
+        notes.append("자료: " + file.name)
+        if ext == ".txt":
+            notes.append(file.read_text(encoding="utf-8-sig", errors="replace"))
+        elif ext == ".pdf":
+            with tempfile.TemporaryDirectory() as tmp:
+                if shutil.which("pdftoppm"):
+                    result = run_quiet(["pdftoppm", "-scale-to", "1400", "-png", str(file), str(Path(tmp) / "page")], timeout=180)
+                else:
+                    result = run_quiet(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                                        str(resource("pdfpages.ps1")), str(file), tmp], timeout=180)
+                pages = sorted(Path(tmp).glob("*.png"), key=lambda p: numkey(p.stem))
+                if result.returncode or not pages:
+                    raise ValueError("PDF를 열 수 없습니다: " + file.name)
+                for i, page in enumerate(pages, 1):
+                    add(page.read_bytes(), ".png", "%s %d쪽" % (file.name, i))
+        elif ext in (".pptx", ".docx", ".hwpx"):
+            pattern = {".pptx": r"ppt/slides/slide\d+\.xml", ".docx": r"word/document\.xml", ".hwpx": r"Contents/section\d+\.xml"}[ext]
+            with zipfile.ZipFile(file) as z:
+                names = z.namelist()
+                media = [n for n in names if re.search(r"/media/|bindata/", n, re.I) and n.lower().endswith(IMAGE_EXT)]
+                done = {}
+                for name in sorted((n for n in names if re.fullmatch(pattern, n)), key=numkey):
+                    text = _xml_text(z.read(name))
+                    if ext == ".pptx":
+                        num = numkey(name)[-1]
+                        notes.append("[슬라이드 %d]" % num)
+                        rel = "ppt/slides/_rels/%s.rels" % name.rsplit("/", 1)[-1]
+                        used = []
+                        if rel in names:
+                            for r in ElementTree.fromstring(z.read(rel)):
+                                target = r.get("Target", "")
+                                if r.get("Type", "").endswith("/image") and target.lower().endswith(IMAGE_EXT):
+                                    full = "ppt/" + target.replace("../", "")
+                                    if full in names:
+                                        if full not in done:
+                                            done[full] = add(z.read(full), Path(full).suffix.lower(), "%s 슬라이드 %d" % (file.name, num))
+                                        used.append(done[full])
+                        if used:
+                            notes.append("이 슬라이드의 그림: " + ", ".join("그림 %d" % n for n in used))
+                    if text:
+                        notes.append(text)
+                for name in sorted(media, key=numkey):
+                    if name not in done:
+                        done[name] = add(z.read(name), Path(name).suffix.lower(), "%s 안의 그림" % file.name)
+        elif ext in IMAGE_EXT:
+            add(file.read_bytes(), ext, file.name)
+        else:
+            raise ValueError("지원하지 않는 파일입니다: " + file.name)
+    text = "\n".join(notes)
+    if len(text) > MAX_TEXT:
+        raise ValueError("자료가 너무 깁니다. 해당 차시 부분만 넣어 주세요.")
+    return text, pictures
+
+
+def shrink(path, max_px, quality=82):
+    """그림을 줄여 (바이트, MIME)으로 돌려준다. Pillow가 없으면 원본 그대로."""
+    path = Path(path)
+    raw = path.read_bytes()
+    mime = mimetypes.guess_type(path.name)[0] or "image/png"
+    if Image is None:
+        return raw, mime
+    try:
+        im = Image.open(io.BytesIO(raw))
+        im.load()
+    except Exception:
+        return raw, mime
+    if max(im.size) <= max_px and mime in ("image/jpeg", "image/png") and len(raw) < 400_000:
+        return raw, mime
+    if max(im.size) > max_px:
+        im.thumbnail((max_px, max_px))
+    out = io.BytesIO()
+    if im.mode in ("RGBA", "LA", "P") and "transparency" in im.info or im.mode in ("RGBA", "LA"):
+        im.save(out, "PNG", optimize=True)
+        return out.getvalue(), "image/png"
+    im.convert("RGB").save(out, "JPEG", quality=quality, optimize=True)
+    return out.getvalue(), "image/jpeg"
+
+
+def images_for_ai(pictures):
+    """보낼 그림을 입력 한도 안에 들어오도록 줄인다. [{"n","label","data","mime"}]"""
+    for max_px in (1100, 900, 700, 520):
+        out, total = [], 0
+        for p in pictures:
+            data, mime = shrink(p["path"], max_px, 80)
+            total += len(data) * 4 // 3
+            out.append({"n": p["n"], "label": p["label"], "data": data, "mime": mime})
+        if total <= SEND_BUDGET:
+            return out
+        if Image is None:
+            break
+    raise ValueError("그림 용량이 너무 큽니다. 이번 차시에 쓸 쪽만 남겨 주세요.")
+
+
+def data_uri(path):
+    data, mime = shrink(path, 1400, 85)
+    return "data:%s;base64,%s" % (mime, base64.b64encode(data).decode("ascii"))
+
+
+# ---------------------------------------------------------------- 학생 정보
+
+def profile_db():
+    db = sqlite3.connect(ROOT / "students.sqlite3")
+    db.execute("PRAGMA foreign_keys=ON")
+    db.execute("CREATE TABLE IF NOT EXISTS profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, observation TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS import_names (id INTEGER PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,name TEXT NOT NULL)")
+    return db
+
+
+def load_profiles():
+    with profile_db() as db:
+        rows = db.execute("SELECT p.id,p.kind,p.observation,COALESCE(n.name,'') FROM profiles p "
+                          "LEFT JOIN import_names n ON n.id=p.id ORDER BY p.id").fetchall()
+    return [{"id": r[0], "kind": r[1], "observation": r[2], "name": r[3]} for r in rows]
+
+
+def write_profile(pid, kind, observation, name):
+    with profile_db() as db:
+        if pid is None:
+            pid = db.execute("INSERT INTO profiles(kind,observation) VALUES(?,?)", (kind, observation)).lastrowid
+        else:
+            db.execute("UPDATE profiles SET kind=?,observation=? WHERE id=?", (kind, observation, pid))
+        db.execute("DELETE FROM import_names WHERE id=?", (pid,))
+        if name.strip():
+            db.execute("INSERT INTO import_names(id,name) VALUES(?,?)", (pid, name.strip()))
+    return pid
+
+
+def delete_profile(pid):
+    with profile_db() as db:
+        db.execute("DELETE FROM profiles WHERE id=?", (pid,))
+
+
+def mask_names(text, profiles):
+    """등록된 학생 이름(성 포함·성 제외)을 '학생N'으로 바꾼다. AI로 실명이 나가지 않게 한다."""
+    table = []
+    for i, p in enumerate(profiles, 1):
+        name = (p.get("name") or "").strip()
+        if len(name) >= 2:
+            table.append((name, "학생%d" % i))
+            if len(name) >= 3:
+                table.append((name[1:], "학생%d" % i))
+    for name, alias in sorted(table, key=lambda t: -len(t[0])):
+        text = text.replace(name, alias)
+    return text
+
+
+def unmask_names(text, profiles):
+    """'학생N'을 교사 PC 화면에서만 실제 이름으로 되돌린다. AI나 수업 파일에는 쓰지 않는다."""
+    for i in range(len(profiles), 0, -1):
+        name = (profiles[i - 1].get("name") or "").strip()
+        if name:
+            text = re.sub(r"학생\s?%d(?!\d)" % i, name, text)
+    return text
+
+
+def profiles_for_ai(profiles):
+    return [{"학생": "학생%d" % i, "특성": p["kind"], "관찰": mask_names(p["observation"], profiles)}
+            for i, p in enumerate(profiles, 1) if p["kind"] or p["observation"]]
+
+
+# ---------------------------------------------------------------- 학생 자료에서 가져오기 (AI를 쓰지 않고 이 PC에서만 읽는다)
+
+IMPORT_EXT = (".hwp", ".hwpx", ".docx", ".txt")
+IMPORT_MAX = 2500
+PRIVATE_LINE = re.compile(r"주민(?:등록)?번호|생년월일|주\s*소|연락처|전화|휴대폰|핸드폰|보호자|학부모|부모|[0-9]{2,3}-[0-9]{3,4}-[0-9]{4}|[0-9]{6}-[0-9]{7}")
+ADMIN_LINE = re.compile(r"^(?:.{0,12})(?:결\s*재|승\s*인|서\s*명|\(인\)|교\s*장|교\s*감|부\s*장|담\s*임|위원(?:장)?|작성자|작성일|개별화교육지원팀)(?:.{0,14})$")
+NAME_LINE = re.compile(r"(?:학생\s*명|성\s*명|이\s*름|학생)\s*[:：]?\s*([가-힣]{2,4})(?![가-힣])")
+NOT_NAME = {"정보", "이름", "성명", "특성", "설정", "현황", "학년", "학생", "관찰", "평가", "지원", "교육", "목표", "수준", "실태"}
+
+
+def _hwp_text(path):
+    """옛 한글(.hwp) 파일의 본문 글자를 읽는다. 암호가 걸린 파일은 읽지 못한다."""
+    import struct
+    import zlib
+    data = Path(path).read_bytes()
+    if data[:8] != b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        raise ValueError("한글 파일이 아니에요.")
+    size = 1 << struct.unpack_from("<H", data, 30)[0]
+    mini_size = 1 << struct.unpack_from("<H", data, 32)[0]
+    dir_start, _, cutoff, minifat_start, _, difat_start, _ = struct.unpack_from("<IIIIIII", data, 48)
+
+    def sector(n):
+        return data[512 + n * size: 512 + (n + 1) * size]
+
+    difat = [x for x in struct.unpack_from("<109I", data, 76) if x < 0xFFFFFFFA]
+    nxt, guard = difat_start, 0
+    while nxt < 0xFFFFFFFA and guard < 10000:
+        block = struct.unpack("<%dI" % (size // 4), sector(nxt))
+        difat += [x for x in block[:-1] if x < 0xFFFFFFFA]
+        nxt, guard = block[-1], guard + 1
+    fat = []
+    for n in difat:
+        block = sector(n)
+        fat += struct.unpack("<%dI" % (len(block) // 4), block)
+
+    def chain(start, table, read, limit=None):
+        out, n, seen = [], start, 0
+        while n < 0xFFFFFFFA and n < len(table) and seen <= len(table):
+            out.append(read(n))
+            n, seen = table[n], seen + 1
+        raw = b"".join(out)
+        return raw if limit is None else raw[:limit]
+
+    directory = chain(dir_start, fat, sector)
+    entries = []
+    for i in range(0, len(directory) - 127, 128):
+        e = directory[i:i + 128]
+        length = struct.unpack_from("<H", e, 64)[0]
+        if e[66] in (1, 2, 5) and 2 <= length <= 64:
+            entries.append((e[:length - 2].decode("utf-16-le", "replace"), e[66], struct.unpack_from("<I", e, 116)[0],
+                            struct.unpack_from("<Q", e, 120)[0]))
+    root = next((e for e in entries if e[1] == 5), None)
+    mini = chain(root[2], fat, sector, root[3]) if root else b""
+    raw_minifat = chain(minifat_start, fat, sector)
+    minifat = struct.unpack("<%dI" % (len(raw_minifat) // 4), raw_minifat)
+
+    def stream(entry):
+        if entry[3] < cutoff:
+            return chain(entry[2], minifat, lambda n: mini[n * mini_size:(n + 1) * mini_size], entry[3])
+        return chain(entry[2], fat, sector, entry[3])
+
+    header = next((e for e in entries if e[0] == "FileHeader"), None)
+    flags = struct.unpack_from("<I", stream(header), 36)[0] if header else 1
+    if flags & 2:
+        raise ValueError("암호가 걸린 한글 파일은 읽을 수 없어요.")
+    sections = sorted((e for e in entries if e[1] == 2 and re.fullmatch(r"Section\d+", e[0])), key=lambda e: int(e[0][7:]))
+    lines, done = [], set()
+    for entry in sections:
+        if entry[0] in done:      # 배포용 문서의 ViewText와 이름이 겹칠 때 한 번만
+            continue
+        done.add(entry[0])
+        body = stream(entry)
+        if flags & 1:
+            try:
+                body = zlib.decompress(body, -15)
+            except zlib.error:
+                continue
+        pos = 0
+        while pos + 4 <= len(body):
+            head = struct.unpack_from("<I", body, pos)[0]
+            pos += 4
+            tag, length = head & 0x3FF, head >> 20
+            if length == 0xFFF:
+                length = struct.unpack_from("<I", body, pos)[0]
+                pos += 4
+            if tag == 67:
+                chars = struct.unpack_from("<%dH" % (length // 2), body, pos)
+                out, i = [], 0
+                while i < len(chars):
+                    c = chars[i]
+                    if c >= 32:
+                        out.append(chr(c))
+                    elif c == 9:
+                        out.append(" ")
+                        i += 7
+                    elif c in (10, 13):
+                        out.append("\n")
+                    elif c in (1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23):
+                        i += 7
+                    i += 1
+                lines.append("".join(out).encode("utf-16", "surrogatepass").decode("utf-16", "replace"))
+            pos += length
+    return "\n".join(x.strip() for x in "\n".join(lines).split("\n") if x.strip())
+
+
+def student_file_text(path):
+    """학생 자료(개별화교육계획·평가자료 등) 파일의 글자를 읽는다."""
+    path = Path(path)
+    ext = path.suffix.lower()
+    if ext == ".txt":
+        raw = path.read_bytes()
+        try:
+            return raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return raw.decode("cp949", "replace")
+    if ext == ".hwp":
+        return _hwp_text(path)
+    if ext in (".hwpx", ".docx"):
+        pattern = r"Contents/section\d+\.xml" if ext == ".hwpx" else r"word/document\.xml"
+        with zipfile.ZipFile(path) as z:
+            names = sorted((n for n in z.namelist() if re.fullmatch(pattern, n)), key=lambda n: [int(x) for x in re.findall(r"\d+", n)])
+            return "\n".join(_xml_text(z.read(n)) for n in names)
+    raise ValueError("한글(HWP·HWPX), 워드(DOCX), 글(TXT) 파일만 가져올 수 있어요.")
+
+
+def clean_admin(text):
+    """승인·결재·서명 줄처럼 수업에 쓰이지 않는 행정 문구를 뺀다. (남긴 글, 뺀 줄 목록)"""
+    keep, cut = [], []
+    for line in text.split("\n"):
+        (cut if ADMIN_LINE.match(line.strip()) and len(line.strip()) <= 30 else keep).append(line)
+    return "\n".join(keep), [c.strip() for c in cut if c.strip()]
+
+
+def student_from_text(text, fallback_name=""):
+    """자료 글에서 학생 한 명의 (이름, 장애 특성, 관찰 글, 줄였는지)를 뽑는다. 개인 연락처·보호자 줄은 넣지 않는다."""
+    name = ""
+    for m in NAME_LINE.finditer(text):
+        if m.group(1) not in NOT_NAME:
+            name = m.group(1)
+            break
+    if not name:
+        m = re.search(r"[가-힣]{2,4}", fallback_name)
+        name = m.group(0) if m and m.group(0) not in NOT_NAME and len(fallback_name) <= 12 else ""
+    squeezed = re.sub(r"\s+", "", text)
+    kind = next((k for k in KINDS if k.replace(" ", "") in squeezed), "")
+    if not kind:
+        kind = next((k for k, words in (("자폐성 장애", ("자폐",)), ("지적장애", ("지적",)), ("지체장애", ("지체", "뇌병변")),
+                                        ("청각장애", ("청각",)), ("시각장애", ("시각장애",)), ("발달장애", ("발달지체", "발달장애")))
+                     if any(w in squeezed for w in words)), "")
+    lines, seen = [], set()
+    for line in text.split("\n"):
+        line = re.sub(r"[ \t]+", " ", line).strip()
+        if len(line) < 2 or line in seen or PRIVATE_LINE.search(line):
+            continue
+        seen.add(line)
+        lines.append(line)
+    body = "\n".join(lines)
+    cut = len(body) > IMPORT_MAX
+    if cut:
+        body = body[:IMPORT_MAX].rsplit("\n", 1)[0]
+    return name, kind, body, cut
+
+
+def lesson_preferences(activities, supports, custom_activity, custom_support):
+    lines = []
+    acts = activities or [AUTO_ACTIVITY]
+    sups = supports or [AUTO_SUPPORT]
+    lines.append("수업에 넣고 싶은 활동: " + " / ".join("%s · %s" % (k, PRESETS[k]) for k in acts if k in PRESETS))
+    if custom_activity:
+        lines.append("교사가 직접 적은 활동: " + custom_activity)
+    lines.append("학생에게 맞는 조작·안내: " + " / ".join("%s · %s" % (k, SUPPORTS[k]) for k in sups if k in SUPPORTS))
+    if custom_support:
+        lines.append("교사가 직접 적은 조작·안내: " + custom_support)
+    lines.append("선택한 내용을 활동안과 최종 수업에 반영한다. 활동 수가 많으면 한 장면 안에 자연스럽게 결합한다. "
+                 "자료나 목표상 적용하기 어려운 선택은 활동안에 이유와 대안을 적는다.")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- AI 연결 도구
+
+def find_claude():
+    home = Path.home()
+    local = Path(os.getenv("LOCALAPPDATA") or home / "AppData/Local")
+    roaming = Path(os.getenv("APPDATA") or home / "AppData/Roaming")
+    native = [home / ".local/bin/claude.exe", local / "Microsoft/WinGet/Links/claude.exe",
+              Path(os.getenv("ProgramFiles") or "C:/Program Files") / "WinGet/Links/claude.exe"]
+    for path in native:
+        if path.is_file():
+            return [str(path)]
+    packages = local / "Microsoft/WinGet/Packages"
+    if packages.is_dir():
+        for path in packages.glob("Anthropic.ClaudeCode_*/**/claude.exe"):
+            return [str(path)]
+    package = roaming / "npm/node_modules/@anthropic-ai/claude-code"
+    if (package / "bin/claude.exe").is_file():
+        return [str(package / "bin/claude.exe")]
+    node = shutil.which("node")
+    if node and (package / "cli.js").is_file():
+        return [node, str(package / "cli.js")]
+    found = shutil.which("claude")
+    if found:
+        return ["cmd", "/c", found] if found.lower().endswith((".cmd", ".bat")) else [found]
+    return None
+
+
+def find_node():
+    """(node 실행 파일, npm-cli.js) 위치. 수업공방이 내려받은 것을 먼저 찾는다."""
+    for node in sorted((ROOT / "node").glob("*/node.exe"), reverse=True):
+        return str(node), node.parent / "node_modules/npm/bin/npm-cli.js"
+    found = shutil.which("node")
+    if found:
+        return found, Path(found).parent / "node_modules/npm/bin/npm-cli.js"
+    for base in (os.getenv("ProgramFiles"), os.getenv("LOCALAPPDATA") and os.path.join(os.getenv("LOCALAPPDATA"), "Programs")):
+        node = Path(base or "x") / "nodejs/node.exe"
+        if node.is_file():
+            return str(node), node.parent / "node_modules/npm/bin/npm-cli.js"
+    return None, None
+
+
+def find_codex():
+    script = ROOT / "codex/node_modules/@openai/codex/bin/codex.js"
+    node = find_node()[0]
+    if node and script.is_file():
+        return [node, str(script)]
+    found = shutil.which("codex")
+    if found:
+        return ["cmd", "/c", found] if found.lower().endswith((".cmd", ".bat")) else [found]
+    return None
+
+
+def install_node(log=lambda msg: None):
+    """관리자 권한 없이 Node.js LTS(압축판)를 수업공방 폴더에 내려받는다. 안 되면 winget으로 설치한다."""
+    import urllib.request
+    try:
+        log("Node.js를 내려받는 중… (ChatGPT 연결에 필요, 처음 한 번)")
+        with urllib.request.urlopen("https://nodejs.org/dist/index.json", timeout=40) as r:
+            version = next(v["version"] for v in json.load(r) if v.get("lts") and "win-x64-zip" in v.get("files", []))
+        url = "https://nodejs.org/dist/%s/node-%s-win-x64.zip" % (version, version)
+        target = ROOT / "node"
+        target.mkdir(parents=True, exist_ok=True)
+        archive = target / "node.zip"
+        with urllib.request.urlopen(url, timeout=120) as r, open(archive, "wb") as f:
+            shutil.copyfileobj(r, f)
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(target)
+        archive.unlink()
+    except Exception:
+        if shutil.which("winget"):
+            log("Node.js를 Windows 패키지 관리자로 설치하는 중…")
+            try:
+                run_quiet(["winget", "install", "--id", "OpenJS.NodeJS.LTS", "--exact", "--source", "winget", "--accept-source-agreements",
+                           "--accept-package-agreements", "--disable-interactivity"], timeout=900)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+    if not find_node()[0]:
+        raise RuntimeError("Node.js를 설치하지 못했어요. 인터넷 연결과 학교 PC의 보안 설정을 확인하거나 https://nodejs.org/ 에서 LTS를 설치한 뒤 다시 눌러 주세요.")
+
+
+def install_codex(log=lambda msg: None):
+    node, npm = find_node()
+    if not node:
+        install_node(log)
+        node, npm = find_node()
+    if not Path(npm).is_file():
+        raise RuntimeError("Node.js에 npm이 없어요. https://nodejs.org/ 에서 LTS를 다시 설치해 주세요.")
+    log("ChatGPT 연결 도구(Codex)를 설치하는 중…")
+    env = os.environ.copy()
+    env["PATH"] = str(Path(node).parent) + os.pathsep + env.get("PATH", "")
+    (ROOT / "codex").mkdir(parents=True, exist_ok=True)
+    try:
+        result = run_quiet([node, str(npm), "install", "--prefix", str(ROOT / "codex"), "@openai/codex"], env=env, timeout=900)
+    except (OSError, subprocess.TimeoutExpired):
+        result = None
+    cli = find_codex()
+    if result is None or not cli:
+        raise RuntimeError("AI 연결 도구 설치 실패. 인터넷 연결과 학교 PC의 설치 권한을 확인해 주세요.")
+    return cli
+
+
+def codex_env():
+    env = os.environ.copy()
+    for key in ("OPENAI_API_KEY", "CODEX_API_KEY"):
+        env.pop(key, None)
+    node = find_node()[0]
+    if node:
+        env["PATH"] = str(Path(node).parent) + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def codex_logged_in(cli):
+    try:
+        return run_quiet(cli + ["login", "status"], env=codex_env(), timeout=40).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def claude_env():
+    env = os.environ.copy()
+    for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
+                "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_EFFORT_LEVEL", "ANTHROPIC_MODEL"):
+        env.pop(key, None)
+    account = ROOT / "claude-account"
+    account.mkdir(parents=True, exist_ok=True)
+    env["CLAUDE_CONFIG_DIR"] = str(account)
+    return env
+
+
+def claude_logged_in(cli):
+    try:
+        result = run_quiet(cli + ["auth", "status"], env=claude_env(), timeout=40)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return bool(re.search(r'"loggedIn"\s*:\s*true', result.stdout or ""))
+
+
+def install_claude():
+    args = ["winget", "install", "--id", "Anthropic.ClaudeCode", "--exact", "--source", "winget",
+            "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"]
+    try:
+        result = run_quiet(args, timeout=900)
+    except (OSError, subprocess.TimeoutExpired):
+        result = None
+    if result is None or (result.returncode and not find_claude()):
+        raise RuntimeError("Windows 패키지 설치에 실패했어요. 학교 PC의 설치 권한과 인터넷 연결을 확인하세요.")
+    cli = find_claude()
+    if not cli:
+        raise RuntimeError("설치 후 실행 위치를 찾지 못했어요. 수업공방을 다시 열어 연결해 주세요.")
+    return cli
+
+
+GEMINI_ID = re.compile(r"(?i)\bgemini-[0-9]+(?:[.][0-9]+)*-[a-z0-9-]+")
+GEMINI_LABEL = re.compile(r"Gemini [0-9]+(?:[.][0-9]+)* (?:Flash|Pro)(?: \((?:Low|Medium|High)\))?")
+
+
+def find_agy():
+    home = Path.home()
+    local = Path(os.getenv("LOCALAPPDATA") or home / "AppData/Local")
+    for path in (local / "agy/bin/agy.exe", home / ".local/bin/agy.exe", local / "Programs/Antigravity CLI/agy.exe",
+                 local / "Microsoft/WinGet/Links/agy.exe"):
+        if path.is_file():
+            return [str(path)]
+    found = shutil.which("agy")
+    if found:
+        return ["cmd", "/c", found] if found.lower().endswith((".cmd", ".bat")) else [found]
+    return None
+
+
+def agy_env():
+    env = os.environ.copy()
+    for key in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTIGRAVITY_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_GENAI_USE_VERTEXAI"):
+        env.pop(key, None)
+    return env
+
+
+def install_agy(log=lambda msg: None):
+    """Google Antigravity CLI(agy)를 설치한다. winget이 안 되면 공식 설치 스크립트를 쓴다."""
+    log("Gemini 연결 도구(Antigravity CLI)를 설치하는 중…")
+    if shutil.which("winget"):
+        try:
+            run_quiet(["winget", "install", "--id", "Google.AntigravityCLI", "--exact", "--source", "winget", "--accept-source-agreements",
+                       "--accept-package-agreements", "--disable-interactivity"], timeout=900)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if not find_agy():
+        try:
+            run_quiet(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+                       "irm https://antigravity.google/cli/install.ps1 | iex"], timeout=900)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    cli = find_agy()
+    if not cli:
+        raise RuntimeError("Google Antigravity CLI를 설치하지 못했어요. 아래 주소에서 설치한 뒤 다시 눌러 주세요.\n"
+                           "https://antigravity.google/docs/install?tab=cli")
+    return cli
+
+
+def gemini_models(cli=None):
+    """agy models 출력에서 Gemini 모델 이름을 읽는다. 로그인하지 않았으면 빈 목록."""
+    cli = cli or find_agy()
+    if not cli:
+        return []
+    try:
+        result = run_quiet(cli + ["models"], env=agy_env(), timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", (result.stdout or "") + "\n" + (result.stderr or ""))
+    found = GEMINI_ID.findall(plain) or GEMINI_LABEL.findall(plain)
+    return list(dict.fromkeys(found))
+
+
+def gemini_pick(models, want_pro):
+    """모델 목록에서 단계에 맞는 것을 고른다. 빠른 단계는 Flash, 꼼꼼한 단계는 Pro."""
+    key = "pro" if want_pro else "flash"
+    for m in models:
+        if key in m.lower():
+            return m
+    return models[0] if models else ""
+
+
+def gemini_response(stdout):
+    last = None
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            if isinstance(obj.get("event"), dict):
+                obj = obj["event"]
+            if "status" in obj or "response" in obj:
+                last = obj
+    if last is None:
+        try:
+            last = json.loads(stdout)
+        except ValueError:
+            last = None
+    if not isinstance(last, dict) or last.get("status") not in (None, "SUCCESS") or not str(last.get("response") or "").strip():
+        raise RuntimeError("Gemini에서 완성된 응답을 받지 못했어요. 로그인, 사용 한도, 자료 접근 상태를 확인하세요."
+                           + ("\n" + str(last.get("error"))[:300] if isinstance(last, dict) and last.get("error") else ""))
+    return str(last["response"])
+
+
+def ask_gemini(system, text, images, model, effort, progress=None, cancel=None, total_limit=900, idle_limit=300):
+    """Gemini(Google Antigravity CLI). 지시문과 그림을 작업 폴더에 두고 읽게 한다. 응답은 끝난 뒤에 한꺼번에 받는다."""
+    cli = find_agy()
+    if not cli:
+        raise RuntimeError("Gemini 연결 도구가 필요합니다. 첫 화면의 ‘계정 연결’을 누르면 설치할 수 있어요.")
+    with tempfile.TemporaryDirectory() as tmp:
+        lines = [system, "", text]
+        if images:
+            lines.append("\n아래 작업 폴더의 로컬 그림 파일을 이미지 열람 도구로 각각 열어 실제 장면을 확인한다. 파일명만으로 추측하지 않는다. "
+                         "읽을 수 없는 자료가 핵심이면 오류로 알린다.")
+            for im in images:
+                name = "image%03d%s" % (im["n"], ".jpg" if im["mime"] == "image/jpeg" else ".png")
+                (Path(tmp) / name).write_bytes(im["data"])
+                lines.append("그림 %d = %s (파일 %s)" % (im["n"], im["label"], name))
+        (Path(tmp) / "request.md").write_text("\n".join(lines), encoding="utf-8")
+        ask = "작업 폴더의 request.md 파일을 끝까지 읽고 그 안의 지시를 그대로 수행한다. 파일을 만들거나 고치지 말고, 요청된 형식의 답만 출력한다."
+        optional = [["--model", model] if model else [], ["--effort", effort] if effort else [], ["--mode", "plan"]]
+        for _ in range(len(optional) + 1):
+            cmd = cli + [x for part in optional for x in part] + ["--print-timeout", "%ds" % int(total_limit), "--output-format", "json", "-p", ask]
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=tmp, env=agy_env(),
+                                    encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+            out, errs = queue.Queue(), queue.Queue()
+            threading.Thread(target=_pump, args=(proc.stdout, out), daemon=True).start()
+            threading.Thread(target=_pump, args=(proc.stderr, errs), daemon=True).start()
+            got = []
+            if progress:
+                progress("start", "", 0)
+
+            def on_line(line):
+                got.append(line)
+                if progress:
+                    progress("think", "", 0)
+            _watch(proc, out, cancel, total_limit + 30, total_limit + 30, on_line)
+            stderr = ""
+            while True:
+                try:
+                    item = errs.get(timeout=0.2)
+                except queue.Empty:
+                    break
+                if item is None:
+                    break
+                stderr += item
+            stdout = "".join(got)
+            bad = re.search(r"(?i)(?:unknown|invalid|unrecognized)[^\n]{0,40}?(--[a-z-]+)", stderr + stdout)
+            if bad and '"response"' not in stdout:
+                before = sum(len(p) for p in optional)
+                optional = [p for p in optional if not p or p[0] != bad.group(1)]
+                if sum(len(p) for p in optional) < before:
+                    continue
+            return gemini_response(stdout)
+    raise RuntimeError("Gemini 연결 도구를 확인해 주세요.")
+
+
+def _pump(stream, sink):
+    try:
+        for line in stream:
+            sink.put(line)
+    except (OSError, ValueError):
+        pass
+    sink.put(None)
+
+
+def _watch(proc, lines, cancel, total_limit, idle_limit, on_line):
+    """출력 줄을 읽으며 취소·시간 초과를 살핀다. idle_limit은 아무 출력이 없는 시간 한도."""
+    start = last = time.time()
+    try:
+        while True:
+            try:
+                line = lines.get(timeout=0.4)
+            except queue.Empty:
+                line = ""
+            now = time.time()
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            if now - start > total_limit:
+                raise TimeoutError("AI 응답이 %d분 안에 끝나지 않았어요. ‘설정’에서 대기 시간을 늘리거나 자료 쪽수를 줄여 주세요."
+                                   % round(total_limit / 60))
+            if now - last > idle_limit:
+                raise TimeoutError("AI가 %d분 동안 아무 응답도 보내지 않았어요. 인터넷 연결과 계정 사용 한도를 확인해 주세요."
+                                   % round(idle_limit / 60))
+            if line is None:
+                break
+            if line:
+                last = now
+                on_line(line)
+    except BaseException:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        raise
+    proc.wait(timeout=30)
+
+
+def ask_claude(system, text, images, model, effort, progress=None, cancel=None, total_limit=900, idle_limit=300):
+    """claude -p 를 스트리밍으로 호출해 응답 글을 돌려준다."""
+    cli = find_claude()
+    if not cli:
+        raise RuntimeError("Claude 연결 도구가 필요합니다. 첫 화면의 ‘선택한 계정 연결’을 누르면 설치할 수 있어요.")
+    content = [{"type": "text", "text": text}]
+    for im in images or []:
+        content.append({"type": "text", "text": "그림 %d = %s" % (im["n"], im["label"])})
+        content.append({"type": "image", "source": {"type": "base64", "media_type": im["mime"],
+                                                    "data": base64.b64encode(im["data"]).decode("ascii")}})
+    payload = json.dumps({"type": "user", "message": {"role": "user", "content": content}}, ensure_ascii=False) + "\n"
+    optional = [["--model", model] if model else [], ["--effort", effort] if effort else [],
+                ["--disable-slash-commands"], ["--strict-mcp-config"], ["--include-partial-messages"]]
+    with tempfile.TemporaryDirectory() as tmp:
+        sysfile = Path(tmp) / "system.txt"
+        sysfile.write_text(system, encoding="utf-8")
+        for _ in range(len(optional) + 1):
+            cmd = cli + ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--tools", "",
+                         "--no-session-persistence", "--system-prompt-file", str(sysfile)] + [x for part in optional for x in part]
+            state = {"parts": [], "whole": [], "result": None, "error": False, "chars": 0}
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=tmp, env=claude_env(),
+                                    encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+            lines, errors = queue.Queue(), queue.Queue()
+            threading.Thread(target=_pump, args=(proc.stdout, lines), daemon=True).start()
+            threading.Thread(target=_pump, args=(proc.stderr, errors), daemon=True).start()
+
+            def feed():
+                try:
+                    proc.stdin.write(payload)
+                    proc.stdin.close()
+                except (OSError, ValueError):
+                    pass
+            threading.Thread(target=feed, daemon=True).start()
+
+            def on_line(line):
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    return
+                kind = obj.get("type")
+                if kind == "stream_event":
+                    delta = (obj.get("event") or {}).get("delta") or {}
+                    if delta.get("type") == "text_delta":
+                        state["parts"].append(delta.get("text", ""))
+                        state["chars"] += len(delta.get("text", ""))
+                        if progress:
+                            progress("text", "".join(state["parts"][-60:]), state["chars"])
+                    elif delta.get("type") == "thinking_delta" and progress:
+                        progress("think", "", state["chars"])
+                elif kind == "assistant":
+                    for block in (obj.get("message") or {}).get("content") or []:
+                        if block.get("type") == "text":
+                            state["whole"].append(block.get("text", ""))
+                elif kind == "system" and obj.get("subtype") == "api_retry" and progress:
+                    progress("retry", str(obj.get("error") or ""), state["chars"])
+                elif kind == "system" and obj.get("subtype") == "init" and progress:
+                    progress("start", str(obj.get("model") or ""), 0)
+                elif kind == "result":
+                    state["result"] = obj.get("result")
+                    state["error"] = bool(obj.get("is_error"))
+
+            _watch(proc, lines, cancel, total_limit, idle_limit, on_line)
+            stderr = ""
+            while True:
+                try:
+                    item = errors.get(timeout=0.2)
+                except queue.Empty:
+                    break
+                if item is None:
+                    break
+                stderr += item
+            unknown = re.search(r"unknown option '?(--[\w-]+)", stderr)
+            if unknown and state["result"] is None:
+                # 설치된 Claude Code가 오래되어 모르는 옵션이면 그 옵션만 빼고 다시 시도한다
+                before = sum(len(p) for p in optional)
+                optional = [p for p in optional if not p or p[0] != unknown.group(1)]
+                if sum(len(p) for p in optional) < before:
+                    continue
+            answer = state["result"] if isinstance(state["result"], str) and state["result"].strip() else \
+                ("".join(state["parts"]) or "".join(state["whole"]))
+            if state["error"] or not answer.strip():
+                detail = (answer or stderr).strip().splitlines()[-1:] or [""]
+                raise RuntimeError("Claude 생성 실패. 로그인 상태, 첨부 크기와 사용 한도를 확인해 주세요.\n" + detail[0][:300])
+            return answer
+    raise RuntimeError("Claude 연결 도구를 확인해 주세요.")
+
+
+def ask_codex(system, text, images, model, effort, progress=None, cancel=None, total_limit=900, idle_limit=300):
+    """ChatGPT(Codex CLI). 응답 전체가 끝난 뒤에 결과를 받는다."""
+    cli = find_codex()
+    if not cli:
+        raise RuntimeError("ChatGPT 연결 도구가 필요합니다. 첫 화면의 ‘선택한 계정 연결’을 누르면 설치할 수 있어요.")
+    with tempfile.TemporaryDirectory() as tmp:
+        cmd = cli + ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-c", 'forced_login_method="chatgpt"']
+        if model:
+            cmd += ["-m", model]
+        if effort:
+            cmd += ["-c", 'model_reasoning_effort="%s"' % effort]
+        labels = []
+        for im in images or []:
+            path = Path(tmp) / ("image%03d%s" % (im["n"], ".jpg" if im["mime"] == "image/jpeg" else ".png"))
+            path.write_bytes(im["data"])
+            cmd += ["-i", str(path)]
+            labels.append("그림 %d = %s" % (im["n"], im["label"]))
+        answer = Path(tmp) / "answer.txt"
+        cmd += ["-o", str(answer), "-"]
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=tmp, env=codex_env(),
+                                encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+        lines = queue.Queue()
+        threading.Thread(target=_pump, args=(proc.stdout, lines), daemon=True).start()
+        prompt = system + "\n\n" + text + ("\n첨부 순서: " + ", ".join(labels) if labels else "")
+
+        def feed():
+            try:
+                proc.stdin.write(prompt)
+                proc.stdin.close()
+            except (OSError, ValueError):
+                pass
+        threading.Thread(target=feed, daemon=True).start()
+        seen = [0]
+        tail = []
+
+        def on_line(line):
+            seen[0] += len(line)
+            tail.append(line.strip())
+            del tail[:-30]
+            if progress:
+                progress("think", "", seen[0])
+        _watch(proc, lines, cancel, total_limit, max(idle_limit, total_limit), on_line)
+        text_out = answer.read_text(encoding="utf-8", errors="replace") if answer.is_file() else ""
+        if proc.returncode or not text_out.strip():
+            said = " ".join(tail).lower()
+            if model and ("model" in said and any(w in said for w in ("not supported", "not found", "does not exist", "unsupported", "not available", "invalid"))):
+                raise RuntimeError("선택한 ChatGPT 모델(%s)을 이 계정에서 쓸 수 없어요. ‘설정’에서 모델을 ‘자동’이나 다른 모델로 바꿔 주세요." % model)
+            raise RuntimeError("AI 생성 실패. 계정 사용 한도 또는 연결을 확인해 주세요."
+                               + (" 선택한 모델(%s)을 이 계정에서 쓸 수 없는 경우에도 이렇게 됩니다. ‘설정’에서 ‘자동’으로 바꿔 보세요." % model if model else ""))
+        return text_out
+
+
+# ---------------------------------------------------------------- 수업 만들기
+
+class Job:
+    """한 차시를 만드는 데 필요한 것들을 묶는다. ask: (stage, text, images) -> 응답 글"""
+
+    def __init__(self, ask, grade="", request="", profiles=None, preferences="", notes="", pictures=None, flags=None, log=None,
+                 must="", worksheet=False, writing=True, subject="", video=""):
+        self.writing, self.subject, self.video = writing, subject, video
+        self.ask, self.grade, self.request = ask, grade, request
+        self.must, self.worksheet = must, worksheet
+        self.profiles, self.preferences, self.notes = profiles or [], preferences, notes
+        self.pictures, self.flags = pictures or [], flags or {}
+        self.log = log or (lambda msg: None)
+        self.report, self.times = [], {}
+
+    def timed(self, key, stage, text, images):
+        start = time.time()
+        try:
+            return self.ask(stage, text, images)
+        finally:
+            self.times[key] = self.times.get(key, 0) + time.time() - start
+
+    def labels(self, pictures):
+        return ["그림 %d(%s)" % (p["n"], p["label"]) for p in pictures]
+
+    def plan(self, history=None):
+        self.log("수업 활동안을 설계하는 중…")
+        images = images_for_ai(self.pictures)
+        text = core.plan_prompt(self.grade, self.request, self.profiles, history, self.preferences, self.notes, self.labels(self.pictures),
+                                self.must, self.worksheet, self.writing, self.subject)
+        last = None
+        for attempt in range(2):
+            raw = self.timed("활동안", "plan", text if attempt == 0 else text + "\n직전 응답은 형식이 맞지 않았다(%s). JSON 하나만 출력한다." % last,
+                             images)
+            try:
+                plan = core.normalize_plan(core.parse_json_loose(raw))
+            except ValueError as exc:
+                last = str(exc)
+                continue
+            if plan.get("error"):
+                raise RuntimeError("자료가 더 필요합니다: " + str(plan["error"]))
+            return plan
+        raise RuntimeError("AI 결과 형식 검증 실패: " + str(last))
+
+    def chosen(self, plan):
+        """수업 제작 단계에 보낼 그림: 활동안이 고른 것만. 없으면 앞에서부터 몇 장."""
+        numbers = {p["n"] for p in self.pictures}
+        want = [n for n in plan.get("images") or [] if n in numbers][:BUILD_IMAGES]
+        if not want:
+            want = sorted(numbers)[:BUILD_IMAGES]
+        return [p for p in self.pictures if p["n"] in want]
+
+    def build(self, plan, feedback=""):
+        """(수업 JSON, 대표 활동 JS, CSS)를 돌려준다. 오류는 해당 부분만 다시 요청한다."""
+        chosen = self.chosen(plan)
+        numbers = [p["n"] for p in chosen]
+        if len(chosen) < len(self.pictures):
+            self.report.append("그림 %d장 중 활동안에서 고른 %d장만 AI에 보냄" % (len(self.pictures), len(chosen)))
+        self.log("수업 내용을 만드는 중…")
+        raw = self.timed("수업 제작", "build", core.build_prompt(self.grade, self.request, self.profiles, self.preferences, self.notes,
+                                                             plan, feedback, self.labels(chosen), self.must, self.worksheet, self.writing, self.subject),
+                         images_for_ai(chosen))
+        parts = core.split_sections(raw)
+        try:
+            lesson = core.parse_json_loose(parts["LESSON_JSON"])
+        except ValueError as exc:
+            self.log("JSON 문법 오류만 다시 고치는 중…")
+            self.report.append("JSON 문법 오류 → 그 부분만 다시 요청")
+            fixed = self.timed("부분 보정", "fix", core.repair_json_prompt(parts["LESSON_JSON"], exc), None)
+            lesson = core.parse_json_loose(fixed)
+        fixes, bad, missing = core.validate_lesson(lesson, numbers)
+        if bad or missing:
+            self.log("형식이 맞지 않는 단계 %d개만 다시 만드는 중…" % (len(bad) + len(missing)))
+            self.report.append("형식 오류 단계 %d개 → 그 단계만 다시 요청" % (len(bad) + len(missing)))
+            try:
+                patch = core.parse_json_loose(self.timed("부분 보정", "fix", core.repair_steps_prompt(lesson, bad, missing, numbers), None))
+                core.apply_repair(lesson, patch)
+            except (ValueError, RuntimeError) as exc:
+                self.report.append("단계 보정 응답을 읽지 못함: %s" % exc)
+            more, bad, missing = core.validate_lesson(lesson, numbers)
+            fixes += [f for f in more if f not in fixes]
+            if bad:
+                titles = [lesson["steps"][i].get("title") or "?" for i, _ in bad]
+                core.drop_steps(lesson, [i for i, _ in bad])
+                self.report.append("끝내 고치지 못한 단계 제외: " + ", ".join(titles))
+        if len(lesson["steps"]) < 3:
+            raise RuntimeError("AI 결과 형식 검증 실패: 쓸 수 있는 단계가 너무 적습니다. 다시 시도해 주세요.")
+        self.report += fixes
+        js, css = {}, parts["SIGNATURE_CSS"]
+        codes = core.custom_codes(parts)
+        for custom in [s for s in lesson["steps"] if s.get("engine") == "custom"]:
+            n, name = custom["code"], custom.get("title") or "새 활동"
+            body = codes.get(n, "")
+            errors = core.check_js(body)
+            if errors:
+                self.log("‘%s’ 활동 코드만 다시 만드는 중…" % name)
+                self.report.append("‘%s’ 코드 문제(%s) → 코드만 다시 요청" % (name, ", ".join(errors)))
+                try:
+                    body = core.clean_js_body(self.timed("부분 보정", "fix", core.repair_js_prompt(custom, errors, body), None))
+                except RuntimeError:
+                    body = ""
+                if core.check_js(body):
+                    body = ""
+                    self.report.append("‘%s’ 코드를 쓰지 못해 교사와 함께 하는 활동으로 대체" % name)
+            if body:
+                js[n] = body
+        lesson["steps"] = [s for s in lesson["steps"] if s.get("engine") != "video"]
+        core.order_steps(lesson)
+        if self.video and core.add_video(lesson, self.video):
+            self.report.append("교사가 넣은 영상 주소를 도입 다음에 넣음(인터넷 필요)")
+        note = core.ensure_source_image(lesson, numbers, plan.get("images") or [])
+        if note:
+            self.report.append(note)
+        if self.flags.get("contrast"):
+            lesson["contrast"] = True
+        if self.flags.get("silent"):
+            lesson["startSilent"] = True
+        if self.flags.get("level"):
+            lesson["level"] = self.flags["level"]
+        return lesson, js, css
+
+    def html(self, lesson, js, css):
+        used = core.prune_arts(lesson)
+        paths = {p["n"]: p["path"] for p in self.pictures}
+        images = {n: data_uri(paths[n]) for n in used if n in paths}
+        return core.build_html(resource("lesson_template.html").read_text(encoding="utf-8"), lesson, images, js, css)
+
+
+def example_html():
+    data = json.loads(resource("example_lesson.json").read_text(encoding="utf-8"))
+    core.validate_lesson(data["lesson"], [])
+    return core.build_html(resource("lesson_template.html").read_text(encoding="utf-8"), data["lesson"], {}, data["js"], data["css"])
+
+
+def load_history():
+    try:
+        data = json.loads((ROOT / "recent-actions.json").read_text(encoding="utf8"))
+        return data[-5:] if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save_history(plan):
+    data = load_history() + [{"도입": plan.get("intro", ""), "대표 활동": plan.get("signature", "")}]
+    (ROOT / "recent-actions.json").write_text(json.dumps(data[-5:], ensure_ascii=False), encoding="utf8")
+
+
+def log_timing(provider, speed, times, pictures, sent):
+    line = "%s\t%s\t%s\t그림 %d→%d장\t%s\n" % (time.strftime("%Y-%m-%d %H:%M"), provider, speed, pictures, sent,
+                                             "\t".join("%s %d초" % (k, round(v)) for k, v in times.items()))
+    with open(ROOT / "timing.log", "a", encoding="utf-8") as f:
+        f.write(line)
+
+
+def clock(seconds):
+    seconds = int(seconds)
+    return "%d분 %02d초" % divmod(seconds, 60) if seconds >= 60 else "%d초" % seconds
+
+
+# ---------------------------------------------------------------- 화면
+
+def enable_drop(widget, callback):
+    """Windows에서 파일 끌어다 놓기를 받는다. 실패하면 조용히 False."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32, shell32 = ctypes.windll.user32, ctypes.windll.shell32
+        proc_type = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        set_long = getattr(user32, "SetWindowLongPtrW", None) or user32.SetWindowLongW
+        set_long.restype = ctypes.c_void_p
+        set_long.argtypes = [wintypes.HWND, ctypes.c_int, proc_type]
+        user32.CallWindowProcW.restype = ctypes.c_ssize_t
+        user32.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        shell32.DragQueryFileW.restype = wintypes.UINT
+        shell32.DragQueryFileW.argtypes = [ctypes.c_void_p, wintypes.UINT, ctypes.c_wchar_p, wintypes.UINT]
+        shell32.DragFinish.argtypes = [ctypes.c_void_p]
+        shell32.DragAcceptFiles.argtypes = [wintypes.HWND, wintypes.BOOL]
+        hwnd = widget.winfo_id()
+        old = [None]
+
+        def proc(h, msg, wp, lp):
+            if msg == 0x233:  # WM_DROPFILES
+                files = []
+                try:
+                    count = shell32.DragQueryFileW(wp, 0xFFFFFFFF, None, 0)
+                    for i in range(count):
+                        size = shell32.DragQueryFileW(wp, i, None, 0) + 1
+                        buf = ctypes.create_unicode_buffer(size)
+                        shell32.DragQueryFileW(wp, i, buf, size)
+                        files.append(buf.value)
+                    shell32.DragFinish(wp)
+                    widget.after(10, callback, files)
+                except Exception:
+                    pass
+                return 0
+            return user32.CallWindowProcW(old[0], h, msg, wp, lp)
+
+        hook = proc_type(proc)
+        old[0] = set_long(hwnd, -4, hook)
+        shell32.DragAcceptFiles(hwnd, True)
+        widget._drop_hook = (hook, old)   # 가비지 수집 방지
+        return True
+    except Exception:
+        return False
+
+
+THEME = {"bg": "#f1f4ef", "card": "#ffffff", "line": "#dde4dc", "ink": "#1b2a24", "muted": "#6a7971", "accent": "#1f6f54",
+         "accent_hover": "#185a44", "accent_off": "#a9c4b8", "soft": "#e6efe9", "soft_hover": "#d6e4dc", "soft_off": "#eef2ee"}
+
+
+def apply_theme(win, tk, ttk):
+    """둥근 카드와 버튼을 쓰는 밝은 테마. Pillow가 없으면 평평한 모양으로 대신한다."""
+    T, font = THEME, "맑은 고딕"
+    style = ttk.Style(win)
+    style.theme_use("clam")
+    win.configure(background=T["bg"])
+    win.option_add("*TCombobox*Listbox.font", (font, 11))
+    style.configure(".", font=(font, 11), background=T["bg"], foreground=T["ink"], bordercolor=T["line"], focuscolor=T["accent"])
+    for name, back in (("", "bg"), ("Card.", "card")):
+        style.configure(name + "TLabel", background=T[back], foreground=T["ink"])
+        style.configure(name + "Small.TLabel", background=T[back], foreground=T["muted"], font=(font, 9))
+        style.configure(name + "TFrame", background=T[back])
+        style.configure(name + "TCheckbutton", background=T[back])
+        style.configure(name + "TRadiobutton", background=T[back])
+        style.map(name + "TCheckbutton", background=[("active", T[back])])
+        style.map(name + "TRadiobutton", background=[("active", T[back])])
+    style.configure("Title.TLabel", font=(font, 21, "bold"), foreground=T["accent"])
+    style.configure("Sub.TLabel", font=(font, 10), foreground=T["muted"])
+    style.configure("Head.Card.TLabel", background=T["card"], font=(font, 12, "bold"))
+    style.configure("Step.Card.TLabel", background=T["card"], foreground=T["accent"], font=(font, 12, "bold"))
+    style.configure("On.TLabel", foreground=T["accent"], font=(font, 9, "bold"))
+    style.configure("Off.TLabel", foreground="#b0652a", font=(font, 9, "bold"))
+    for name in ("TEntry", "TCombobox", "TSpinbox"):
+        style.configure(name, fieldbackground="white", bordercolor=T["line"], lightcolor="white", darkcolor="white", padding=6,
+                        arrowcolor=T["ink"], background="white")
+        style.map(name, bordercolor=[("focus", T["accent"])], lightcolor=[("focus", "white")], fieldbackground=[("readonly", "white")])
+    style.configure("Thin.Horizontal.TProgressbar", troughcolor=T["line"], background=T["accent"], bordercolor=T["line"],
+                    lightcolor=T["accent"], darkcolor=T["accent"], thickness=6)
+    style.configure("TLabelframe", background=T["bg"])
+    style.configure("TLabelframe.Label", background=T["bg"], foreground=T["ink"], font=(font, 11, "bold"))
+    keep = win._theme_images = []
+
+    def shape(fill, back, radius, outline=None):
+        from PIL import ImageDraw
+        k, size = 4, radius * 2 + 12
+        im = Image.new("RGB", (size * k, size * k), back)
+        ImageDraw.Draw(im).rounded_rectangle([0, 0, size * k - 1, size * k - 1], radius * k, fill=fill, outline=outline, width=k if outline else 0)
+        buf = io.BytesIO()
+        im.resize((size, size), Image.LANCZOS).save(buf, "PNG")
+        keep.append(tk.PhotoImage(master=win, data=base64.b64encode(buf.getvalue())))
+        return keep[-1]
+
+    def flat(name, fg, bg, hover, off, bold=False, pad=(14, 7), size=11):
+        style.configure(name, background=bg, foreground=fg, borderwidth=0, relief="flat", padding=pad, font=(font, size, "bold" if bold else "normal"))
+        style.map(name, background=[("disabled", off), ("pressed", hover), ("active", hover)], foreground=[("disabled", "#8a968f" if fg != "white" else "white")])
+
+    buttons = (("TButton", "bg", "soft", False, (12, 2), 11), ("Card.TButton", "card", "soft", False, (12, 2), 11),
+               ("Primary.TButton", "bg", "accent", True, (18, 8), 13), ("Wide.Card.TButton", "card", "soft", False, (14, 3), 11))
+    if Image is None:
+        for name, back, tone, bold, pad, size in buttons:
+            flat(name, "white" if tone == "accent" else T["ink"], T[tone], T[tone + "_hover"], T[tone + "_off"], bold, pad, size)
+        style.configure("Card.TFrame", background=T["card"], relief="solid", borderwidth=1)
+        style.configure("Seg.TRadiobutton", padding=(12, 6))
+        return style
+    try:
+        for i, (name, back, tone, bold, pad, size) in enumerate(buttons):
+            elem = "B%d.bg" % i
+            style.element_create(elem, "image", shape(T[tone], T[back], 10), ("disabled", shape(T[tone + "_off"], T[back], 10)),
+                                 ("pressed", shape(T[tone + "_hover"], T[back], 10)), ("active", shape(T[tone + "_hover"], T[back], 10)),
+                                 border=12, sticky="nsew")
+            style.layout(name, [(elem, {"sticky": "nsew", "children": [("Button.padding", {"sticky": "nsew", "children": [
+                ("Button.label", {"sticky": "nsew"})]})]})])
+            style.configure(name, foreground="white" if tone == "accent" else T["ink"], background=T[back], padding=pad, anchor="center",
+                            font=(font, size, "bold" if bold else "normal"), borderwidth=0)
+            style.map(name, foreground=[("disabled", "white" if tone == "accent" else "#8a968f")], background=[("active", T[back])])
+        style.element_create("Card.bg", "image", shape(T["card"], T["bg"], 14, T["line"]), border=18, sticky="nsew")
+        style.layout("Card.TFrame", [("Card.bg", {"sticky": "nsew"})])
+        style.configure("Card.TFrame", background=T["card"])
+        style.element_create("Seg.bg", "image", shape(T["bg"], T["bg"], 10, T["line"]), ("selected", shape(T["accent"], T["bg"], 10)),
+                             ("active", shape(T["soft"], T["bg"], 10, T["line"])), border=12, sticky="nsew")
+        style.layout("Seg.TRadiobutton", [("Seg.bg", {"sticky": "nsew", "children": [("Radiobutton.padding", {"sticky": "nsew", "children": [
+            ("Radiobutton.label", {"sticky": "nsew"})]})]})])
+        style.configure("Seg.TRadiobutton", padding=(12, 2), background=T["bg"], anchor="center")
+        style.map("Seg.TRadiobutton", foreground=[("selected", "white")], background=[("active", T["bg"])])
+    except Exception:
+        pass
+    return style
+
+
+def main():
+    import tkinter as tk
+    from tkinter import filedialog, messagebox, ttk
+
+    settings = load_settings()
+    if sys.platform == "win32":
+        try:  # 고해상도 화면에서 글자가 흐려지지 않게 한다
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except Exception:
+            pass
+    win = tk.Tk()
+    win.title(APP)
+    try:
+        win.iconbitmap(str(resource("icon.ico")))
+    except Exception:
+        pass
+    zoom = max(1.0, min(2.5, win.winfo_fpixels("1i") / 96.0))
+    width = min(int(980 * zoom), win.winfo_screenwidth() - 40)
+    height = min(int(900 * zoom), win.winfo_screenheight() - 90)
+    win.geometry("%dx%d" % (width, height))
+    win.minsize(min(width, int(520 * zoom)), min(height, int(420 * zoom)))
+    saved = str(settings.get("geometry") or "")
+    m = re.match(r"^(\d+)x(\d+)\+(-?\d+)\+(-?\d+)$", saved)
+    if m:  # 지난번 창 크기와 위치를 되살린다(화면 밖이면 무시)
+        gw, gh, gx, gy = (int(v) for v in m.groups())
+        if gw >= 400 and gh >= 300 and -20 <= gx < win.winfo_screenwidth() - 100 and -20 <= gy < win.winfo_screenheight() - 100:
+            win.geometry(saved)
+    if settings.get("zoomed"):
+        try:
+            win.state("zoomed")
+        except tk.TclError:
+            pass
+    BG = THEME["bg"]
+    apply_theme(win, tk, ttk)
+
+    files, events = [], queue.Queue()
+    chosen_activities, chosen_supports = [], []
+    custom = {"activity": "", "support": ""}
+    cancel = threading.Event()
+    busy_since = [None]
+    widgets = []
+
+    body = ttk.Frame(win, padding=(22, 12, 22, 14))
+    body.pack(fill="both", expand=True)
+    top = ttk.Frame(body)
+    top.pack(fill="x")
+    brand = ttk.Frame(top)
+    brand.pack(side="left")
+    ttk.Label(brand, text="수업공방", style="Title.TLabel").pack(side="left")
+    status = tk.StringVar(value="자료를 넣고 ‘활동안 미리 보기’를 눌러 주세요. 자료 없이 누르면 분리배출 예시 수업을 바로 만듭니다.")
+
+    def card(parent, step, title, **grid):
+        """번호와 제목이 붙은 흰 카드. 안쪽 프레임을 돌려준다."""
+        outer = ttk.Frame(parent, style="Card.TFrame", padding=(18, 11, 18, 13))
+        outer.grid(**grid)
+        line = tk.Frame(outer, background=THEME["card"])
+        line.pack(fill="x", pady=(0, 5))
+        ttk.Label(line, text=step, style="Step.Card.TLabel").pack(side="left")
+        ttk.Label(line, text=title, style="Head.Card.TLabel").pack(side="left", padx=(6, 0))
+        inner = tk.Frame(outer, background=THEME["card"])
+        inner.pack(fill="both", expand=True)
+        return inner
+
+    # --- AI 계정
+    provider = tk.StringVar(value=settings["provider"] if settings["provider"] in ("Claude", "ChatGPT", "Gemini") else "Claude")
+    gemini_cache = []
+    connected = tk.StringVar(value="")
+
+    def button(parent, text, command, **kw):
+        b = ttk.Button(parent, text=text, command=command, **kw)
+        widgets.append(b)
+        return b
+
+    # --- 작업 실행
+    def busy(work, done, label):
+        cancel.clear()
+        busy_since[0] = time.time()
+        for w in widgets:
+            w.state(["disabled"])
+        cancel_button.state(["!disabled"])
+        bar.configure(mode="indeterminate")
+        bar.start(12)
+        status.set(label)
+
+        def run():
+            try:
+                events.put(("done", done, work()))
+            except Cancelled:
+                events.put(("error", None, "취소했습니다."))
+            except Exception as exc:  # 화면에 그대로 알려 준다
+                events.put(("error", None, str(exc) or "작업을 마치지 못했습니다."))
+        threading.Thread(target=run, daemon=True).start()
+
+    def idle():
+        busy_since[0] = None
+        bar.stop()
+        bar.configure(mode="determinate", value=0)
+        detail.set("")
+        for w in widgets:
+            w.state(["!disabled"])
+        cancel_button.state(["disabled"])
+        if not (ROOT / "last_lesson.html").exists():
+            last_button.state(["disabled"])
+
+    def poll():
+        try:
+            while True:
+                kind, func, value = events.get_nowait()
+                if kind == "log":
+                    status.set(value)
+                elif kind == "detail":
+                    detail.set(value)
+                elif kind == "conn":
+                    if value[0] == provider.get():
+                        connected.set("● 연결됨" if value[1] else "○ 계정 연결 필요")
+                        conn_label.configure(style="On.TLabel" if value[1] else "Off.TLabel")
+                elif kind == "update":
+                    if value.get("ready"):
+                        update_note.set("새 버전 %s 받음 · 수업공방을 다시 열면 적용됩니다." % value["ready"])
+                        status.set("새 버전을 받았습니다. 수업공방을 닫았다가 다시 열면 적용됩니다."
+                                   + ((" 바뀐 점: " + value["notes"]) if value.get("notes") else ""))
+                    if value.get("notice"):
+                        messagebox.showinfo(APP, value["notice"])
+                elif kind == "done":
+                    idle()
+                    func(value)
+                elif kind == "error":
+                    idle()
+                    status.set("작업을 마치지 못했습니다.")
+                    messagebox.showerror(APP, value)
+        except queue.Empty:
+            pass
+        if busy_since[0]:
+            elapsed.set(clock(time.time() - busy_since[0]))
+        win.after(150, poll)
+
+    def log(msg):
+        events.put(("log", None, msg))
+
+    def check_connection(*_):
+        name = provider.get()
+        connected.set("")
+
+        def run():
+            try:
+                tool = {"Claude": find_claude, "ChatGPT": find_codex, "Gemini": find_agy}[name]()
+                if name == "Gemini":
+                    models = gemini_models(tool) if tool else []
+                    gemini_cache[:] = models
+                    ok = bool(models)
+                else:
+                    ok = bool(tool) and (claude_logged_in(tool) if name == "Claude" else codex_logged_in(tool))
+            except Exception:
+                ok = False
+            events.put(("conn", None, (name, ok)))
+        threading.Thread(target=run, daemon=True).start()
+
+    def progress(kind, tail, chars):
+        if kind == "start":
+            events.put(("detail", None, "AI가 자료를 읽는 중…"))
+        elif kind == "think":
+            events.put(("detail", None, "AI가 생각하는 중…" + (" (%d자 작성)" % chars if chars else "")))
+        elif kind == "retry":
+            events.put(("detail", None, "AI 서버가 바빠 다시 시도하는 중…"))
+        else:
+            titles = re.findall(r'"title"\s*:\s*"([^"]{1,30})"', tail)
+            events.put(("detail", None, "쓰는 중 · %d자%s" % (chars, (" · " + titles[-1]) if titles else "")))
+
+    def ask(stage, text, images):
+        model, effort = stage_model(settings, "plan" if stage in ("plan", "fix") else "build")
+        limit = max(3, int(settings.get("timeout_min") or 15)) * 60
+        func = {"Claude": ask_claude, "ChatGPT": ask_codex, "Gemini": ask_gemini}[provider.get()]
+        system = resource("teaching.txt").read_text(encoding="utf-8-sig")
+        if provider.get() == "ChatGPT":
+            model = settings.get("gpt_model") or ""
+        if provider.get() == "Gemini":
+            if not gemini_cache:
+                gemini_cache[:] = gemini_models()
+            if not gemini_cache:
+                raise RuntimeError("Gemini 모델 목록을 읽지 못했어요. 계정 연결에서 Google 로그인을 완료한 뒤 다시 시도하세요.")
+            chosen = settings.get("gemini_model") or ""
+            model = chosen if chosen in gemini_cache else gemini_pick(gemini_cache, gemini_wants_pro(model, "build" if stage == "build" else "plan", settings["speed"]))
+        return func(system, text, images, model, effort, progress, cancel, limit, min(limit, 300))
+
+    # --- 계정 연결
+    def login():
+        if provider.get() == "Gemini":
+            have_agy = find_agy()
+            if not have_agy and not messagebox.askyesno("Gemini 연결", "Gemini 계정 연결에 필요한 Google Antigravity CLI를 설치하고 로그인할까요?"):
+                return
+
+            def work_gem():
+                tool = have_agy or install_agy(log)
+                models = gemini_models(tool)
+                if not models:
+                    log("새 창에서 Google 계정으로 로그인하세요. 로그인이 끝나면 그 창을 닫아 주세요.")
+                    flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+                    try:
+                        subprocess.Popen(tool, env=agy_env(), creationflags=flags).wait(timeout=600)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    models = gemini_models(tool)
+                gemini_cache[:] = models
+                return bool(models)
+
+            def done_gem(ok):
+                status.set("Gemini 계정이 연결되었습니다. 쓸 수 있는 모델 %d개" % len(gemini_cache) if ok else "로그인이 완료되지 않았습니다.")
+                check_connection()
+            busy(work_gem, done_gem, "AI 계정 연결 확인 중…" if have_agy else "Gemini 연결 도구 설치 중… 완료되면 로그인을 시작합니다.")
+            return
+        if provider.get() != "Claude":
+            have = find_codex()
+            if not have and not messagebox.askyesno("ChatGPT 연결", "ChatGPT 계정 연결에 필요한 도구(Node.js, Codex)를 내려받아 설치하고 로그인할까요?\n"
+                                                                  "수업공방 전용 폴더에 설치하며 관리자 권한이 필요하지 않습니다."):
+                return
+
+            def work_gpt():
+                tool = have or install_codex(log)
+                if codex_logged_in(tool):
+                    return True
+                log("브라우저가 열리면 ChatGPT 계정으로 로그인하세요.")
+                flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+                subprocess.Popen(tool + ["login"], env=codex_env(), creationflags=flags).wait(timeout=600)
+                return codex_logged_in(tool)
+
+            def done_gpt(ok):
+                status.set("ChatGPT 계정이 연결되었습니다." if ok else "로그인이 완료되지 않았습니다.")
+                check_connection()
+            busy(work_gpt, done_gpt, "AI 계정 연결 확인 중…" if have else "ChatGPT 연결 도구 설치 중… 완료되면 로그인을 시작합니다.")
+            return
+        cli = find_claude()
+        if not cli:
+            if not shutil.which("winget"):
+                if messagebox.askyesno("Claude 연결", "이 PC에서 Windows 패키지 관리자를 찾지 못했어요. Anthropic 공식 설치 페이지를 열까요?"):
+                    webbrowser.open("https://code.claude.com/docs/en/setup")
+                return
+            if not messagebox.askyesno("Claude 연결", "Claude 계정 연결에 필요한 Claude Code를 Windows 패키지 관리자로 설치하고 로그인할까요?"):
+                return
+
+        def work():
+            tool = cli or install_claude()
+            if claude_logged_in(tool):
+                return True
+            log("브라우저가 열리면 Claude 계정으로 로그인하세요.")
+            flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+            subprocess.Popen(tool + ["auth", "login"], env=claude_env(), creationflags=flags).wait(timeout=600)
+            return claude_logged_in(tool)
+
+        def done(ok):
+            status.set("Claude 계정이 연결되었습니다." if ok else "로그인이 완료되지 않았습니다.")
+            check_connection()
+        busy(work, done, "AI 계정 연결 확인 중…" if cli else "Claude Code 설치 중… 완료되면 로그인을 시작합니다.")
+
+
+    def speed_dialog():
+        d = tk.Toplevel(win)
+        d.title("설정")
+        d.configure(background=BG, padx=16, pady=14)
+        d.transient(win)
+        d.grab_set()
+        ttk.Label(d, text="제작 빠르기").grid(row=0, column=0, sticky="w")
+        speed = tk.StringVar(value=settings["speed"])
+        ttk.Combobox(d, textvariable=speed, values=list(SPEEDS), state="readonly", width=18).grid(row=0, column=1, padx=8, pady=4)
+        info = tk.StringVar()
+        AUTO = "자동 (빠르기에 맞춰 Flash·Pro)"
+        gem = tk.StringVar(value=settings.get("gemini_model") or AUTO)
+        gpt = tk.StringVar(value=gpt_label(settings.get("gpt_model") or ""))
+
+        def show(*_):
+            info.set(speed_text(provider.get(), speed.get(), settings, gem.get() if gem.get() != AUTO else "",
+                                GPT_MODELS.get(gpt.get(), gpt.get())))
+        speed.trace_add("write", show)
+        show()
+        ttk.Label(d, textvariable=info, style="Small.TLabel", justify="left").grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        ttk.Label(d, text="AI 응답을 기다리는 최대 시간(분)").grid(row=2, column=0, sticky="w")
+        minutes = tk.StringVar(value=str(settings.get("timeout_min", 15)))
+        ttk.Spinbox(d, from_=3, to=60, textvariable=minutes, width=6).grid(row=2, column=1, sticky="w", padx=8)
+        ttk.Label(d, text="결과가 아쉬우면 ‘균형’이나 ‘꼼꼼하게’로 올려 보세요. 꼼꼼할수록 시간이 더 걸립니다.\n"
+                          "위 설명은 지금 선택한 AI(%s) 기준입니다." % provider.get(),
+                  style="Small.TLabel", justify="left").grid(row=3, column=0, columnspan=2, sticky="w", pady=8)
+        if provider.get() == "ChatGPT":
+            ttk.Label(d, text="ChatGPT 모델").grid(row=4, column=0, sticky="w")
+            ttk.Combobox(d, textvariable=gpt, values=list(GPT_MODELS), state="readonly", width=30).grid(row=4, column=1, padx=8, pady=4, sticky="w")
+            gpt.trace_add("write", show)
+            ttk.Label(d, text="Astra는 결과가 가장 좋지만 시간이 더 걸리고, 요금제에 따라 못 쓸 수 있어요.\n"
+                              "안 되면 ‘자동’으로 바꾸세요.", style="Small.TLabel", justify="left").grid(row=5, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        if provider.get() == "Gemini":
+            ttk.Label(d, text="Gemini 모델").grid(row=4, column=0, sticky="w")
+            gem_box = ttk.Combobox(d, textvariable=gem, values=[AUTO] + list(gemini_cache), state="readonly", width=30)
+            gem_box.grid(row=4, column=1, padx=8, pady=4, sticky="w")
+            gem.trace_add("write", show)
+
+            def read_models():
+                found = gemini_models()
+                if found:
+                    gemini_cache[:] = found
+                    gem_box.configure(values=[AUTO] + found)
+                else:
+                    messagebox.showinfo(APP, "Gemini 모델 목록을 읽지 못했어요. 계정 연결에서 Google 로그인을 완료한 뒤 다시 시도하세요.", parent=d)
+            ttk.Button(d, text="Gemini 모델 목록 읽기", command=read_models).grid(row=5, column=1, sticky="w", padx=8, pady=(0, 8))
+
+        def ok():
+            settings["speed"] = speed.get()
+            settings["gemini_model"] = "" if gem.get() == AUTO else gem.get()
+            settings["gpt_model"] = GPT_MODELS.get(gpt.get(), gpt.get())
+            try:
+                settings["timeout_min"] = min(60, max(3, int(minutes.get())))
+            except ValueError:
+                settings["timeout_min"] = 15
+            save_settings(settings)
+            d.destroy()
+        ttk.Button(d, text="완료", command=ok).grid(row=6, column=1, sticky="e")
+        adapt(d, 1)
+
+    button(top, "설정", speed_dialog).pack(side="right")
+    button(top, "계정 연결", login).pack(side="right", padx=8)
+    conn_label = ttk.Label(top, textvariable=connected, style="On.TLabel")
+    conn_label.pack(side="right", padx=(4, 6))
+    for name in ("Gemini", "ChatGPT", "Claude"):
+        ttk.Radiobutton(top, text=name, value=name, variable=provider, style="Seg.TRadiobutton", command=check_connection).pack(side="right", padx=2)
+    status_label = ttk.Label(body, textvariable=status, style="Sub.TLabel", wraplength=880, justify="left")
+    status_label.pack(anchor="w", fill="x", pady=(6, 6))
+    body.bind("<Configure>", lambda e: status_label.configure(wraplength=max(240, e.width - 60)) if e.widget is body else None)
+
+    # --- 화면 전환(탭): 수업 만들기 / 활동안
+    page = tk.StringVar(value="main")
+    tabs = ttk.Frame(body)
+    tabs.pack(fill="x", pady=(0, 8))
+    ttk.Radiobutton(tabs, text="① 수업 만들기", value="main", variable=page, style="Seg.TRadiobutton",
+                    command=lambda: show_page()).pack(side="left", padx=(0, 4))
+    tab_plan = ttk.Radiobutton(tabs, text="② 활동안", value="plan", variable=page, style="Seg.TRadiobutton", command=lambda: show_page())
+    tab_plan.pack(side="left")
+    tab_plan.state(["disabled"])
+    tab_note = tk.StringVar(value="활동안은 미리 보기를 누르면 여기에 생겨요.")
+    ttk.Label(tabs, textvariable=tab_note, style="Small.TLabel").pack(side="left", padx=10)
+
+    foot = ttk.Frame(body)
+    foot.pack(side="bottom", fill="x", pady=(8, 0))
+    pages = ttk.Frame(body)
+    pages.pack(fill="both", expand=True)
+
+    def scroll_area(parent):
+        """창이 작아지면 세로로 굴려 볼 수 있는 영역. (바깥 틀, 안쪽 틀)"""
+        outer = ttk.Frame(parent)
+        canvas = tk.Canvas(outer, background=BG, highlightthickness=0, borderwidth=0)
+        sb = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+        inner = ttk.Frame(canvas)
+        wid = canvas.create_window(0, 0, window=inner, anchor="nw")
+        state = {"bar": False}
+
+        def sync(_=None):
+            need, h, w = inner.winfo_reqheight(), canvas.winfo_height(), canvas.winfo_width()
+            if w < 2 or h < 2:
+                return
+            canvas.itemconfigure(wid, width=w, height=max(need, h))
+            canvas.configure(scrollregion=(0, 0, w, max(need, h)))
+            want = need > h + 2
+            if want != state["bar"]:
+                state["bar"] = want
+                if want:
+                    sb.pack(side="right", fill="y")
+                else:
+                    sb.pack_forget()
+                    canvas.yview_moveto(0)
+        canvas.configure(yscrollcommand=sb.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        canvas.bind("<Configure>", sync)
+        inner.bind("<Configure>", sync)
+
+        def wheel(e):
+            if not state["bar"] or not outer.winfo_ismapped():
+                return
+            if isinstance(e.widget, (tk.Text, tk.Listbox)) or str(e.widget).startswith(".!toplevel"):
+                return
+            canvas.yview_scroll(-1 if (getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4) else 1, "units")
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            win.bind_all(seq, wheel, add="+")
+        return outer, inner
+
+    main_page, cols = scroll_area(pages)
+    plan_page = ttk.Frame(pages)
+    primary_holder = []
+
+    def show_page(name=None):
+        if name:
+            page.set(name)
+        main_page.pack_forget()
+        plan_page.pack_forget()
+        (plan_page if page.get() == "plan" else main_page).pack(fill="both", expand=True)
+        for b in primary_holder:  # 활동안 화면에서는 ‘미리 보기’ 대신 ‘수업 완성’ 단추를 쓴다
+            if page.get() == "plan":
+                b.pack_forget()
+            else:
+                b.pack(side="left", fill="x", expand=True)
+
+    show_page()
+
+    # --- 알림: 소리, 작업 표시줄 깜빡임, 다른 일을 하고 있으면 화면 구석에 작은 알림
+    def notify(title, msg):
+        try:
+            win.bell()
+        except tk.TclError:
+            pass
+        focused = True
+        try:
+            focused = win.focus_displayof() is not None and win.state() != "iconic"
+        except (KeyError, tk.TclError):
+            pass
+        if sys.platform == "win32":
+            try:
+                import ctypes
+
+                class FLASHWINFO(ctypes.Structure):
+                    _fields_ = [("cbSize", ctypes.c_uint), ("hwnd", ctypes.c_void_p), ("dwFlags", ctypes.c_uint),
+                                ("uCount", ctypes.c_uint), ("dwTimeout", ctypes.c_uint)]
+                hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+                info = FLASHWINFO(ctypes.sizeof(FLASHWINFO), hwnd, 3 | 12, 0, 0)   # 창을 볼 때까지 깜빡임
+                ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
+            except Exception:
+                pass
+        if focused:
+            return
+        try:
+            t = tk.Toplevel(win)
+            t.overrideredirect(True)
+            t.attributes("-topmost", True)
+            frame = tk.Frame(t, background=THEME["accent"], padx=18, pady=12)
+            frame.pack()
+            parts = [tk.Label(frame, text="수업공방 · " + title, background=THEME["accent"], foreground="white", font=("맑은 고딕", 12, "bold")),
+                     tk.Label(frame, text=msg + "\n여기를 누르면 열려요.", background=THEME["accent"], foreground="white",
+                              font=("맑은 고딕", 10), justify="left")]
+            for w in parts:
+                w.pack(anchor="w")
+            t.update_idletasks()
+            t.geometry("+%d+%d" % (t.winfo_screenwidth() - t.winfo_reqwidth() - 24, t.winfo_screenheight() - t.winfo_reqheight() - 80))
+
+            def open_app(_=None):
+                if t.winfo_exists():
+                    t.destroy()
+                win.deiconify()
+                win.lift()
+                win.focus_force()
+            for w in [t, frame] + parts:
+                w.bind("<Button-1>", open_app)
+            t.after(12000, lambda: t.winfo_exists() and t.destroy())
+        except tk.TclError:
+            pass
+    cols.columnconfigure(0, weight=5, uniform="c")
+    cols.columnconfigure(1, weight=4, uniform="c")
+    cols.rowconfigure(2, weight=1)
+
+    # --- 수업 자료
+    box = card(cols, "1", "수업 자료", row=0, column=0, rowspan=3, sticky="nsew", padx=(0, 12))
+    hint = ttk.Label(box, text="교과서·PPT·활동지를 넣으세요. 한 차시 분량만 넣으면 더 빨라요.", style="Card.Small.TLabel")
+    hint.pack(anchor="w")
+    listbox = tk.Listbox(box, height=5, font=("맑은 고딕", 11), selectmode="extended", background="#f7f9f6", relief="flat", borderwidth=8,
+                         highlightthickness=1, highlightbackground=THEME["line"], highlightcolor=THEME["accent"],
+                         selectbackground=THEME["soft_hover"], selectforeground=THEME["ink"], activestyle="none")
+    listbox.pack(fill="both", expand=True, pady=8)
+    empty = tk.Label(listbox, text="＋\n여기에 파일을 놓거나\n‘자료 추가’를 누르세요\n\nPDF · PPTX · DOCX · HWPX · 그림 · TXT", background="#f7f9f6",
+                     foreground=THEME["muted"], font=("맑은 고딕", 11), justify="center")
+    empty.place(relx=0.5, rely=0.5, anchor="center")
+
+    def add_files(paths):
+        rejected = []
+        for p in paths:
+            p = Path(p)
+            if p.suffix.lower() in (".txt", ".pdf", ".pptx", ".docx", ".hwpx") + IMAGE_EXT and p.is_file():
+                if p not in files:
+                    files.append(p)
+                    listbox.insert("end", p.name)
+            else:
+                rejected.append(p.name)
+        status.set("수업 자료 %d개" % len(files) + (" · 추가할 수 없는 파일: " + ", ".join(rejected) if rejected else ""))
+        if files:
+            empty.place_forget()
+
+    def pick_files():
+        add_files(filedialog.askopenfilenames(title="수업 자료", filetypes=[
+            ("수업 자료", "*.pdf *.pptx *.docx *.hwpx *.txt *.png *.jpg *.jpeg *.gif *.webp *.bmp"), ("모든 파일", "*.*")]))
+
+    def remove_files():
+        for i in reversed(listbox.curselection()):
+            listbox.delete(i)
+            del files[i]
+        if not files:
+            empty.place(relx=0.5, rely=0.5, anchor="center")
+
+    row = tk.Frame(box, background=THEME["card"])
+    row.pack(fill="x")
+    button(row, "＋ 자료 추가", pick_files, style="Card.TButton").pack(side="left")
+    button(row, "선택 삭제", remove_files, style="Card.TButton").pack(side="left", padx=8)
+
+    # --- 대상·요청
+    row = card(cols, "2", "대상과 주제", row=0, column=1, sticky="new")
+    row.columnconfigure(1, weight=1)
+    ttk.Label(row, text="과목", style="Card.TLabel").grid(row=0, column=0, sticky="w")
+    subject = tk.StringVar(value=settings.get("subject") or core.SUBJECT_AUTO)
+    ttk.Combobox(row, textvariable=subject, values=[core.SUBJECT_AUTO] + list(core.SUBJECTS)).grid(row=0, column=1, sticky="we", padx=(10, 0))
+    ttk.Label(row, text="대상 학년", style="Card.TLabel").grid(row=1, column=0, sticky="w", pady=(8, 0))
+    grade = tk.StringVar(value=settings.get("grade") or "초6")
+    ttk.Combobox(row, textvariable=grade, values=GRADES, width=9).grid(row=1, column=1, sticky="w", padx=(10, 0), pady=(8, 0))
+    ttk.Label(row, text="주제·요청 (선택)", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=(8, 0))
+    request = tk.StringVar()
+    ttk.Entry(row, textvariable=request).grid(row=2, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
+    ttk.Label(row, text="영상 주소 (선택)", style="Card.TLabel").grid(row=3, column=0, sticky="w", pady=(8, 0))
+    video = tk.StringVar()
+    ttk.Entry(row, textvariable=video).grid(row=3, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
+    ttk.Label(row, text="https 주소를 넣으면 ‘영상 보기’ 단계가 생겨요(볼 때 인터넷 필요).", style="Card.Small.TLabel", justify="left").grid(row=4, column=0, columnspan=2, sticky="w", pady=(2, 0))
+
+    def choose(title, table, auto, selected, key):
+        d = tk.Toplevel(win)
+        d.title(title)
+        d.configure(background=BG, padx=14, pady=12)
+        d.transient(win)
+        d.grab_set()
+        ttk.Label(d, text="여러 개 선택할 수 있어요. 비워 두면 교과서와 학생 특성에 맞춰 구성해요.", style="Small.TLabel").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        marks = {}
+        for i, name in enumerate(k for k in table if k != auto):
+            marks[name] = tk.BooleanVar(value=name in selected)
+            ttk.Checkbutton(d, text=name, variable=marks[name]).grid(row=1 + i // 3, column=i % 3, sticky="w", padx=6, pady=3)
+        base = 2 + len(table) // 3
+        ttk.Label(d, text="직접 작성 (선택)").grid(row=base, column=0, sticky="w", pady=(10, 0))
+        text = tk.StringVar(value=custom[key])
+        ttk.Entry(d, textvariable=text, width=60).grid(row=base + 1, column=0, columnspan=3, sticky="we")
+
+        def reset():
+            for v in marks.values():
+                v.set(False)
+            text.set("")
+
+        def ok():
+            selected[:] = [k for k, v in marks.items() if v.get()]
+            custom[key] = text.get().strip()
+            refresh()
+            d.destroy()
+        ttk.Button(d, text="선택 초기화", command=reset).grid(row=base + 2, column=0, sticky="w", pady=10)
+        ttk.Button(d, text="완료", command=ok).grid(row=base + 2, column=2, sticky="e", pady=10)
+        adapt(d, 0, 1, 2)
+
+    row = card(cols, "3", "수업 맞춤 (선택)", row=1, column=1, sticky="new", pady=8)
+    act_button = button(row, "", lambda: choose("수업에 넣고 싶은 활동", PRESETS, AUTO_ACTIVITY, chosen_activities, "activity"),
+                        style="Wide.Card.TButton")
+    act_button.pack(fill="x")
+    sup_button = button(row, "", lambda: choose("학생에게 맞는 조작·안내", SUPPORTS, AUTO_SUPPORT, chosen_supports, "support"),
+                        style="Wide.Card.TButton")
+    sup_button.pack(fill="x", pady=(6, 0))
+    ttk.Label(row, text="꼭 넣고 싶은 내용 (직접 작성 · 가장 먼저 반영)", style="Card.TLabel").pack(anchor="w", pady=(8, 2))
+    must_box = tk.Text(row, height=2, font=("맑은 고딕", 11), wrap="word", relief="solid", borderwidth=1, highlightthickness=0,
+                       padx=6, pady=4, undo=True)
+    must_box.pack(fill="x")
+    worksheet = tk.BooleanVar(value=False)
+    ttk.Checkbutton(row, text="넣은 활동지를 그대로 화면으로 옮기기", variable=worksheet, style="Card.TCheckbutton").pack(anchor="w", pady=(4, 0))
+    writing = tk.BooleanVar(value=bool(settings.get("writing", True)))
+    ttk.Checkbutton(row, text="글씨 쓰기(따라쓰기) 활동 넣기", variable=writing, style="Card.TCheckbutton").pack(anchor="w", pady=(2, 0))
+
+    # --- 학생·지침
+    row = card(cols, "4", "우리 반 학생", row=2, column=1, sticky="new")
+    student_label = tk.StringVar()
+
+    def refresh():
+        def count(sel, text):
+            n = len(sel) + (1 if text else 0)
+            return "  ·  %d개 선택" % n if n else "  ·  자동"
+        act_button.configure(text="넣고 싶은 활동" + count(chosen_activities, custom["activity"]))
+        sup_button.configure(text="학생에게 맞는 조작·안내" + count(chosen_supports, custom["support"]))
+        try:
+            n = len(load_profiles())
+            student_label.set("%d명 등록 · 수업마다 자동 적용" % n if n else "처음 한 번 등록하면 다음 수업에도 적용됩니다.")
+        except sqlite3.Error:
+            student_label.set("학생 설정을 열어 저장 상태를 확인하세요.")
+
+    def student_dialog():
+        d = tk.Toplevel(win)
+        d.title("우리 반 학생 설정")
+        fit(d, 1010, 560)
+        d.configure(background=BG, padx=14, pady=12)
+        d.transient(win)
+        d.grab_set()
+        ttk.Label(d, text="이 PC의 Windows 사용자 계정에 저장돼요. 장애 특성과 관찰은 수업 제작 시 연결한 AI에 전달됩니다.\n"
+                          "이름은 AI로 보내지 않으며, 관찰 글 안에 이름이 있으면 ‘학생1’ 같은 번호로 바꿔 보냅니다.\n"
+                          "개별화교육계획·평가자료 파일을 이 창에 끌어다 놓거나 ‘자료에서 가져오기’를 누르면 학생이 추가됩니다.",
+                  style="Small.TLabel", justify="left").pack(anchor="w")
+        pane = ttk.Frame(d)
+        pane.pack(fill="both", expand=True, pady=8)
+        names = tk.Listbox(pane, width=18, font=("맑은 고딕", 11), exportselection=False)
+        names.pack(side="left", fill="y")
+        form = ttk.Frame(pane, padding=(12, 0))
+        form.pack(side="left", fill="both", expand=True)
+        ttk.Label(form, text="이름 (선택 · AI로 보내지 않음)").pack(anchor="w")
+        name = tk.StringVar()
+        ttk.Entry(form, textvariable=name).pack(fill="x")
+        ttk.Label(form, text="장애 특성 (선택 또는 직접 입력)").pack(anchor="w", pady=(8, 0))
+        kind = tk.StringVar()
+        ttk.Combobox(form, textvariable=kind, values=KINDS).pack(fill="x")
+        ttk.Label(form, text="관찰한 특성 · 도움이 되는 참여 방법").pack(anchor="w", pady=(8, 0))
+        note = tk.Text(form, height=8, font=("맑은 고딕", 11), wrap="word")
+        note.pack(fill="both", expand=True)
+        rows = []
+        current = [None]
+
+        def reload(select=None):
+            rows[:] = load_profiles()
+            names.delete(0, "end")
+            for i, p in enumerate(rows, 1):
+                names.insert("end", "학생 %d · %s" % (i, p["name"] or p["kind"] or "미지정"))
+            target = next((i for i, p in enumerate(rows) if p["id"] == select), None)
+            if target is not None:
+                names.selection_set(target)
+            show()
+
+        def show(*_):
+            sel = names.curselection()
+            p = rows[sel[0]] if sel else {"id": None, "name": "", "kind": "", "observation": ""}
+            current[0] = p["id"]
+            name.set(p["name"])
+            kind.set(p["kind"])
+            note.delete("1.0", "end")
+            note.insert("1.0", p["observation"])
+
+        def new():
+            names.selection_clear(0, "end")
+            show()
+
+        def save():
+            k, o = kind.get().strip(), note.get("1.0", "end").strip()
+            if not k and not o:
+                messagebox.showinfo(APP, "장애 특성 또는 관찰 내용을 한 가지 입력하세요.", parent=d)
+                return
+            reload(write_profile(current[0], k, o, name.get()))
+            refresh()
+
+        def delete():
+            if current[0] is not None and messagebox.askyesno("학생 삭제", "선택한 학생의 저장된 특성을 삭제할까요?", parent=d):
+                delete_profile(current[0])
+                reload()
+                refresh()
+
+        def import_files(files):
+            files = [str(f) for f in files or ()]
+            if not files:
+                return
+            added, problems, long_ones, last = 0, [], 0, None
+            for f in files:
+                try:
+                    if Path(f).suffix.lower() not in IMPORT_EXT:
+                        raise ValueError("한글(HWP·HWPX), 워드(DOCX), 글(TXT) 파일만 가져올 수 있어요.")
+                    n, k, o, cut = student_from_text(student_file_text(f), Path(f).stem)
+                    if not o.strip():
+                        raise ValueError("읽을 수 있는 글이 없어요. (그림으로 된 문서일 수 있어요)")
+                    last = write_profile(None, k, o, n)
+                    added, long_ones = added + 1, long_ones + cut
+                except Exception as error:
+                    problems.append("%s: %s" % (Path(f).name, str(error)[:120] or "읽지 못했어요."))
+            if added:
+                reload(last)
+                refresh()
+            parts = []
+            if added:
+                parts.append("학생 %d명을 가져왔어요. 파일 하나를 학생 한 명으로 넣었습니다.\n"
+                             "내용을 확인하고 수업과 관계없는 부분은 지운 뒤 ‘저장’을 눌러 주세요.\n"
+                             "전화번호·주소·보호자 줄은 넣지 않았어요." % added)
+            if long_ones:
+                parts.append("내용이 긴 자료 %d개는 앞부분 %d자까지만 넣었어요." % (long_ones, IMPORT_MAX))
+            if problems:
+                parts.append("가져오지 못한 파일\n" + "\n".join(problems))
+            messagebox.showinfo("자료에서 가져오기", "\n\n".join(parts), parent=d)
+
+        def pick_import():
+            import_files(filedialog.askopenfilenames(parent=d, title="학생 자료 (개별화교육계획·평가자료)", filetypes=[
+                ("학생 자료", "*.hwp *.hwpx *.docx *.txt"), ("모든 파일", "*.*")]))
+
+        def tidy():
+            if current[0] is None:
+                messagebox.showinfo(APP, "먼저 왼쪽에서 학생을 고르세요.", parent=d)
+                return
+            kept, cut = clean_admin(note.get("1.0", "end").strip())
+            if not cut:
+                messagebox.showinfo("행정 문구 정리", "정리할 승인·결재 문구가 없어요.", parent=d)
+                return
+            if messagebox.askyesno("행정 문구 정리", "아래와 같은 승인 문장·직책 줄만 삭제할까요?\n\n" + "\n".join(cut[:12])
+                                   + ("\n… 외 %d줄" % (len(cut) - 12) if len(cut) > 12 else ""), parent=d):
+                note.delete("1.0", "end")
+                note.insert("1.0", kept)
+                save()
+        names.bind("<<ListboxSelect>>", show)
+        bar2 = ttk.Frame(d)
+        bar2.pack(fill="x")
+        ttk.Button(bar2, text="＋ 학생 추가", command=new).pack(side="left")
+        ttk.Button(bar2, text="자료에서 가져오기", command=pick_import).pack(side="left", padx=(6, 0))
+        ttk.Button(bar2, text="행정 문구 정리", command=tidy).pack(side="left", padx=(6, 0))
+        ttk.Button(bar2, text="선택 학생 삭제", command=delete).pack(side="left", padx=6)
+        d.update_idletasks()
+        for target in (names, note):
+            enable_drop(target, import_files)
+        ttk.Button(bar2, text="완료", command=d.destroy).pack(side="right")
+        ttk.Button(bar2, text="저장", command=save).pack(side="right", padx=6)
+        reload()
+
+    def show_rules():
+        d = tk.Toplevel(win)
+        d.title("항상 적용되는 기본 제작 지침")
+        fit(d, 720, 520)
+        t = tk.Text(d, wrap="word", font=("맑은 고딕", 11), padx=12, pady=10)
+        t.pack(fill="both", expand=True)
+        t.insert("1.0", resource("teaching.txt").read_text(encoding="utf-8-sig"))
+        t.configure(state="disabled")
+
+    ttk.Label(row, textvariable=student_label, style="Card.Small.TLabel").pack(anchor="w", pady=(0, 5))
+    line = tk.Frame(row, background=THEME["card"])
+    line.pack(fill="x")
+    button(line, "학생 설정", student_dialog, style="Card.TButton").pack(side="left")
+    button(line, "기본 지침 보기", show_rules, style="Card.TButton").pack(side="left", padx=8)
+
+    # --- 진행 표시
+    row = ttk.Frame(foot)
+    row.pack(fill="x")
+    detail = tk.StringVar()
+    ttk.Label(row, textvariable=detail, style="Small.TLabel").pack(side="left")
+    elapsed = tk.StringVar()
+    ttk.Label(row, textvariable=elapsed, style="Small.TLabel").pack(side="right")
+    bar = ttk.Progressbar(foot, mode="determinate", style="Thin.Horizontal.TProgressbar")
+    bar.pack(fill="x", pady=(2, 10))
+    row = ttk.Frame(foot)
+    row.pack(fill="x")
+    cancel_button = ttk.Button(row, text="취소", command=cancel.set)
+    cancel_button.pack(side="right", padx=(8, 0))
+    cancel_button.state(["disabled"])
+    body_for_primary = row
+
+    # --- 만들기
+    def save_html(html, summary, guide=""):
+        path = filedialog.asksaveasfilename(title="수업 파일", defaultextension=".html", initialfile="수준별_수업.html",
+                                            filetypes=[("수업 파일", "*.html")])
+        if not path:
+            status.set("저장하지 않았습니다. 만든 수업은 보관해 두었으니 아래 ‘마지막 수업 다시 저장’으로 언제든 저장할 수 있어요.")
+            return
+        Path(path).write_text(html, encoding="utf-8")
+        if guide:
+            try:
+                Path(path).with_name(Path(path).stem + "_교사용 안내.txt").write_text(
+                    "활동별 맞춤 학생 (교사용 · 학생 화면에는 나오지 않습니다)\n"
+                    "맞지 않는 학생은 '다음'으로 넘기거나 위쪽 '도움' 단계를 바꿔 주세요.\n\n" + guide + "\n", encoding="utf-8")
+                summary += "\n\n활동별 맞춤 학생(같은 폴더의 ‘교사용 안내’ 파일에도 저장):\n" + guide
+            except OSError:
+                pass
+        status.set("저장 완료 · 같은 파일을 태블릿에서도 열 수 있습니다. " + summary.split("\n")[0])
+        if messagebox.askyesno(APP, "저장했습니다.\n%s\n\n지금 열어 볼까요?" % summary):
+            webbrowser.open(Path(path).as_uri())
+
+    def adapt(d, *columns):
+        """격자로 짠 창: 창을 늘리면 내용도 따라 늘고, 내용이 가려질 만큼은 줄지 않게 한다."""
+        for c in columns:
+            d.columnconfigure(c, weight=1)
+        d.update_idletasks()
+        sw, sh = d.winfo_screenwidth(), d.winfo_screenheight()
+        w, h = min(d.winfo_reqwidth(), sw - 40), min(d.winfo_reqheight(), sh - 110)
+        d.minsize(min(w, 360), min(h, 240))
+        d.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2), max(0, (sh - 70 - h) // 2)))
+        d.resizable(True, True)
+
+    def fit(d, w, h):
+        """창 크기를 화면 배율에 맞추고, 화면보다 크지 않게 해서 가운데 위쪽에 놓는다."""
+        sw, sh = d.winfo_screenwidth(), d.winfo_screenheight()
+        w, h = min(int(w * zoom), sw - 40), min(int(h * zoom), sh - 110)
+        d.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2), max(0, (sh - 70 - h) // 2)))
+        d.minsize(min(w, 420), min(h, 300))
+        d.resizable(True, True)
+
+    LAST_HTML, LAST_GUIDE = ROOT / "last_lesson.html", ROOT / "last_guide.txt"
+
+    def keep_last(html, guide):
+        """만든 수업을 보관한다. 저장 창을 실수로 닫아도 다시 만들 필요가 없게."""
+        try:
+            LAST_HTML.write_text(html, encoding="utf-8")
+            LAST_GUIDE.write_text(guide or "", encoding="utf-8")
+        except OSError:
+            pass
+
+    def save_last():
+        try:
+            html = LAST_HTML.read_text(encoding="utf-8")
+            guide = LAST_GUIDE.read_text(encoding="utf-8") if LAST_GUIDE.exists() else ""
+        except OSError:
+            messagebox.showinfo(APP, "보관된 수업이 없습니다.")
+            return
+        save_html(html, "마지막으로 만든 수업입니다.", guide)
+
+    # --- 활동안 화면(탭). 다른 탭으로 가도 내용이 남아 있다.
+    current = {}
+    ttk.Label(plan_page, text="완성 전 활동안입니다. ‘① 수업 만들기’로 돌아가도 이 내용은 그대로 남아 있어요.", style="Small.TLabel").pack(anchor="w")
+    lower = ttk.Frame(plan_page)
+    lower.pack(side="bottom", fill="x")
+    upper = ttk.Frame(plan_page)
+    upper.pack(side="top", fill="both", expand=True, pady=(4, 0))
+    plan_bar = ttk.Scrollbar(upper, orient="vertical")
+    plan_bar.pack(side="right", fill="y")
+    plan_box = tk.Text(upper, wrap="word", font=("맑은 고딕", 11), height=5, padx=12, pady=10, yscrollcommand=plan_bar.set,
+                       relief="solid", borderwidth=1, highlightthickness=0, background="white")
+    plan_box.pack(side="left", fill="both", expand=True)
+    plan_bar.configure(command=plan_box.yview)
+    plan_box.configure(state="disabled")
+    ttk.Label(lower, text="원하는 수정 한 가지 선택 · 직접 입력도 가능").pack(anchor="w", pady=(8, 2))
+    pick = tk.StringVar(value=REVISIONS[0])
+    grid = ttk.Frame(lower)
+    grid.pack(fill="x")
+    for i, r in enumerate(REVISIONS):
+        grid.columnconfigure(i % 2, weight=1)
+        ttk.Radiobutton(grid, text=r, value=r, variable=pick).grid(row=i // 2, column=i % 2, sticky="w", padx=4, pady=2)
+    typed = tk.StringVar()
+    ttk.Entry(lower, textvariable=typed).pack(fill="x", pady=6)
+
+    def go():
+        job, plan = current.get("job"), current.get("plan")
+        if not plan:
+            return
+        feedback = typed.get().strip() or ("" if pick.get() == REVISIONS[0] else pick.get())
+        job.report = []
+        job.times = {k: v for k, v in job.times.items() if k == "활동안"}
+
+        def work():
+            lesson, js, css = job.build(plan, mask_names(feedback, load_profiles()))
+            html = job.html(lesson, js, css)
+            guide = unmask_names(core.teacher_guide(lesson), load_profiles()) if job.profiles else ""
+            keep_last(html, guide)
+            save_history(plan)
+            log_timing(provider.get(), settings["speed"], job.times, len(job.pictures), len(job.chosen(plan)))
+            return html, guide
+
+        def done(result):
+            html, guide = result
+            total = sum(job.times.values())
+            summary = "제작 시간 " + clock(total) + " (" + ", ".join("%s %s" % (k, clock(v)) for k, v in job.times.items()) + ")"
+            if job.report:
+                summary += "\n자동 처리: " + " / ".join(job.report[:6])
+            last_button.state(["!disabled"])
+            notify("수업이 완성됐어요", "저장할 곳을 골라 주세요.")
+            save_html(html, summary, guide)
+        busy(work, done, "피드백을 반영해 수업을 만드는 중…")
+    button(lower, "이 내용으로 수업 완성", go, style="Primary.TButton").pack(fill="x", pady=(4, 0))
+
+    def show_plan(job, plan):
+        current.update(job=job, plan=plan)
+        plan_box.configure(state="normal")
+        plan_box.delete("1.0", "end")
+        plan_box.insert("1.0", unmask_names(core.plan_text(plan), load_profiles()))
+        plan_box.configure(state="disabled")
+        pick.set(REVISIONS[0])
+        typed.set("")
+        tab_plan.state(["!disabled"])
+        tab_note.set("활동안 준비됨 · " + time.strftime("%H:%M"))
+        show_page("plan")
+        notify("활동안이 준비됐어요", "내용을 확인하고 ‘이 내용으로 수업 완성’을 눌러 주세요.")
+
+    def start():
+        settings["provider"], settings["grade"] = provider.get(), grade.get()
+        want_writing = settings["writing"] = bool(writing.get())
+        want_subject = settings["subject"] = subject.get().strip()[:30]
+        save_settings(settings)
+        must_text = must_box.get("1.0", "end").strip()
+        want_video = video.get().strip()
+        if want_video and not re.match(r"^https://\S+$", want_video):
+            messagebox.showinfo(APP, "영상 주소는 https:// 로 시작하는 주소를 넣어 주세요.")
+            return
+        if worksheet.get() and not files:
+            messagebox.showinfo(APP, "‘활동지를 그대로 옮기기’를 쓰려면 먼저 활동지 파일을 자료에 넣어 주세요.")
+            return
+        if not files and not request.get().strip() and not must_text:
+            save_html(example_html(), "내장 예시 수업(교실 분리배출)입니다. AI를 쓰지 않고 바로 만들었어요.")
+            return
+        if not {"Claude": find_claude, "ChatGPT": find_codex, "Gemini": find_agy}[provider.get()]():
+            messagebox.showinfo(APP, "먼저 선택한 AI 계정을 연결해 주세요.")
+            return
+        profiles = load_profiles()
+        flags = {"contrast": "높은 명암 대비" in chosen_supports, "silent": "무음·자막 중심" in chosen_supports,
+                 "level": 1 if {"보기 두 개부터", "큰 버튼·두 번 터치"} & set(chosen_supports) else 0}
+        folder = tempfile.mkdtemp(prefix="lessonstudio-")
+        holder = {}
+
+        def work():
+            notes, pictures = read_sources(files, folder)
+            job = Job(ask, grade.get(), mask_names(request.get().strip(), profiles), profiles_for_ai(profiles),
+                      mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles),
+                      notes, pictures, flags, log, mask_names(must_text, profiles), worksheet.get(), want_writing, want_subject, want_video)
+            holder["job"] = job
+            return job.plan(load_history())
+
+        def done(plan):
+            status.set("활동안이 준비되었습니다. (%s)" % clock(holder["job"].times.get("활동안", 0)))
+            show_plan(holder["job"], plan)
+        busy(work, done, "자료를 읽는 중…")
+
+    primary = button(body_for_primary, "활동안 미리 보기  →", start, style="Primary.TButton")
+    primary.pack(side="left", fill="x", expand=True)
+    primary_holder.append(primary)
+    last_button = button(body_for_primary, "마지막 수업 다시 저장", save_last)
+    last_button.pack(side="right")
+    if not LAST_HTML.exists():
+        last_button.state(["disabled"])
+    update_note = tk.StringVar(value="버전 " + VERSION)
+    ttk.Label(foot, textvariable=update_note, style="Small.TLabel").pack(anchor="e")
+
+    def on_close():
+        if busy_since[0] and not messagebox.askyesno(APP, "지금 수업을 만드는 중입니다.\n닫으면 만들던 내용이 사라져요. 그래도 닫을까요?"):
+            return
+        try:
+            settings["zoomed"] = win.state() == "zoomed"
+            if win.state() == "normal":
+                settings["geometry"] = win.geometry()
+            save_settings(settings)
+        except Exception:
+            pass
+        cancel.set()
+        win.destroy()
+    win.protocol("WM_DELETE_WINDOW", on_close)
+
+    def check_update():
+        try:
+            events.put(("update", None, updater.check(VERSION, ROOT, BUNDLED_EXE)))
+        except Exception:
+            pass
+    if settings.get("auto_update", True):
+        threading.Thread(target=check_update, daemon=True).start()
+    ttk.Label(foot, text="선택한 자료는 제작 시 연결한 교사의 AI 계정으로 전송됩니다. 학생 이름은 보내지 않습니다.", style="Small.TLabel").pack(
+        anchor="w", pady=(8, 0))
+
+    refresh()
+    win.update_idletasks()
+    if enable_drop(listbox, add_files):
+        enable_drop(empty, add_files)
+    else:
+        hint.configure(text="교과서·PPT·활동지를 넣으세요. 한 차시 분량만 넣으면 더 빨라요.")
+        empty.configure(text="＋\n‘자료 추가’를 눌러 파일을 넣으세요\n\nPDF · PPTX · DOCX · HWPX · 그림 · TXT")
+    check_connection()
+    poll()
+    win.mainloop()
+
+
+if __name__ == "__main__":
+    main()

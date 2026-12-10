@@ -1,0 +1,387 @@
+{
+ "lesson": {
+  "title": "교실 분리배출",
+  "goal": "오늘은 다 쓴 물건을 알맞은 통에 넣는 방법을 배워요.",
+  "arts": {
+   "신문지": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\"><g transform=\"rotate(-6 100 100)\"><rect x=\"30\" y=\"46\" width=\"140\" height=\"112\" rx=\"4\" fill=\"#ecebe4\" stroke=\"#55585a\" stroke-width=\"5\"/><rect x=\"42\" y=\"58\" width=\"116\" height=\"20\" fill=\"#3b3f42\"/><rect x=\"42\" y=\"88\" width=\"50\" height=\"40\" fill=\"#b9bcc0\"/><path d=\"M102 92 h56 M102 104 h56 M102 116 h56 M102 128 h56 M42 140 h116\" stroke=\"#777b7f\" stroke-width=\"5\"/></g></svg>"
+   },
+   "종이상자": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\"><path d=\"M34 80 L100 56 L166 80 L166 150 L100 176 L34 150 Z\" fill=\"#c99a62\" stroke=\"#7a5a33\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M34 80 L100 104 L166 80 M100 104 V176\" stroke=\"#7a5a33\" stroke-width=\"5\" fill=\"none\"/><path d=\"M88 60 L154 84\" stroke=\"#e8d3b0\" stroke-width=\"10\"/></svg>"
+   },
+   "음료든병": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\"><g transform=\"translate(0,0)\"><rect x=\"86\" y=\"18\" width=\"28\" height=\"16\" rx=\"3\" fill=\"#2f6fb5\"/><path d=\"M88 34 h24 v14 c0 10 20 16 20 34 v92 a10 10 0 0 1 -10 10 h-44 a10 10 0 0 1 -10 -10 v-92 c0 -18 20 -24 20 -34 z\" fill=\"#dff1fb\" stroke=\"#3c7fa8\" stroke-width=\"5\"/><path d=\"M70 96 h60 v78 a8 8 0 0 1 -8 8 h-44 a8 8 0 0 1 -8 -8 z\" fill=\"#f2a23a\"/><rect x=\"66\" y=\"96\" width=\"68\" height=\"50\" fill=\"#e2483d\"/><circle cx=\"100\" cy=\"121\" r=\"14\" fill=\"#fff\"/></g></svg>"
+   },
+   "라벨병": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\"><g transform=\"translate(0,0)\"><rect x=\"86\" y=\"18\" width=\"28\" height=\"16\" rx=\"3\" fill=\"#2f6fb5\"/><path d=\"M88 34 h24 v14 c0 10 20 16 20 34 v92 a10 10 0 0 1 -10 10 h-44 a10 10 0 0 1 -10 -10 v-92 c0 -18 20 -24 20 -34 z\" fill=\"#dff1fb\" stroke=\"#3c7fa8\" stroke-width=\"5\"/><rect x=\"66\" y=\"96\" width=\"68\" height=\"50\" fill=\"#e2483d\"/><circle cx=\"100\" cy=\"121\" r=\"14\" fill=\"#fff\"/></g></svg>"
+   },
+   "투명병": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\"><g transform=\"translate(0,0)\"><rect x=\"86\" y=\"18\" width=\"28\" height=\"16\" rx=\"3\" fill=\"#2f6fb5\"/><path d=\"M88 34 h24 v14 c0 10 20 16 20 34 v92 a10 10 0 0 1 -10 10 h-44 a10 10 0 0 1 -10 -10 v-92 c0 -18 20 -24 20 -34 z\" fill=\"#dff1fb\" stroke=\"#3c7fa8\" stroke-width=\"5\"/><path d=\"M80 92 v70\" stroke=\"#fff\" stroke-width=\"6\" stroke-linecap=\"round\" opacity=\".9\"/></g></svg>"
+   },
+   "납작병": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\"><g transform=\"translate(0,0)\"><rect x=\"88\" y=\"52\" width=\"24\" height=\"14\" rx=\"3\" fill=\"#2f6fb5\"/><path d=\"M70 72 L130 70 L122 96 L134 118 L120 140 L132 164 L72 168 L80 142 L66 120 L80 96 Z\" fill=\"#dff1fb\" stroke=\"#3c7fa8\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M80 96 L122 96 M66 120 L134 118 M80 142 L120 140\" stroke=\"#3c7fa8\" stroke-width=\"3\"/></g></svg>"
+   },
+   "종이통": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\"><rect x=\"30\" y=\"34\" width=\"140\" height=\"22\" rx=\"8\" fill=\"#2c5a94\"/><path d=\"M40 56 h120 l-10 118 a8 8 0 0 1 -8 7 h-84 a8 8 0 0 1 -8 -7 z\" fill=\"#4f86c6\" stroke=\"#2c5a94\" stroke-width=\"5\"/><rect x=\"62\" y=\"78\" width=\"76\" height=\"76\" rx=\"10\" fill=\"#fff\"/><rect x=\"76\" y=\"90\" width=\"48\" height=\"52\" fill=\"#ecebe4\" stroke=\"#55585a\" stroke-width=\"4\"/><path d=\"M84 104 h32 M84 116 h32 M84 128 h32\" stroke=\"#777b7f\" stroke-width=\"4\"/></svg>"
+   },
+   "페트통": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\"><rect x=\"30\" y=\"34\" width=\"140\" height=\"22\" rx=\"8\" fill=\"#a9821a\"/><path d=\"M40 56 h120 l-10 118 a8 8 0 0 1 -8 7 h-84 a8 8 0 0 1 -8 -7 z\" fill=\"#f1c84b\" stroke=\"#a9821a\" stroke-width=\"5\"/><rect x=\"62\" y=\"78\" width=\"76\" height=\"76\" rx=\"10\" fill=\"#fff\"/><g transform=\"translate(48,74) scale(.52)\"><g transform=\"translate(0,0)\"><rect x=\"86\" y=\"18\" width=\"28\" height=\"16\" rx=\"3\" fill=\"#2f6fb5\"/><path d=\"M88 34 h24 v14 c0 10 20 16 20 34 v92 a10 10 0 0 1 -10 10 h-44 a10 10 0 0 1 -10 -10 v-92 c0 -18 20 -24 20 -34 z\" fill=\"#dff1fb\" stroke=\"#3c7fa8\" stroke-width=\"5\"/><path d=\"M80 92 v70\" stroke=\"#fff\" stroke-width=\"6\" stroke-linecap=\"round\" opacity=\".9\"/></g></g></svg>"
+   },
+   "책상": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 250\"><rect width=\"400\" height=\"250\" fill=\"#f3efe2\"/><rect x=\"0\" y=\"150\" width=\"400\" height=\"100\" fill=\"#d9b382\"/><rect x=\"0\" y=\"150\" width=\"400\" height=\"10\" fill=\"#b98d57\"/><g transform=\"translate(18,70) scale(.75)\"><g transform=\"rotate(-6 100 100)\"><rect x=\"30\" y=\"46\" width=\"140\" height=\"112\" rx=\"4\" fill=\"#ecebe4\" stroke=\"#55585a\" stroke-width=\"5\"/><rect x=\"42\" y=\"58\" width=\"116\" height=\"20\" fill=\"#3b3f42\"/><rect x=\"42\" y=\"88\" width=\"50\" height=\"40\" fill=\"#b9bcc0\"/><path d=\"M102 92 h56 M102 104 h56 M102 116 h56 M102 128 h56 M42 140 h116\" stroke=\"#777b7f\" stroke-width=\"5\"/></g></g><g transform=\"translate(150,40) scale(.8)\"><g transform=\"translate(0,0)\"><rect x=\"86\" y=\"18\" width=\"28\" height=\"16\" rx=\"3\" fill=\"#2f6fb5\"/><path d=\"M88 34 h24 v14 c0 10 20 16 20 34 v92 a10 10 0 0 1 -10 10 h-44 a10 10 0 0 1 -10 -10 v-92 c0 -18 20 -24 20 -34 z\" fill=\"#dff1fb\" stroke=\"#3c7fa8\" stroke-width=\"5\"/><path d=\"M80 92 v70\" stroke=\"#fff\" stroke-width=\"6\" stroke-linecap=\"round\" opacity=\".9\"/></g></g><g transform=\"translate(262,120)\"><rect x=\"0\" y=\"40\" width=\"96\" height=\"14\" rx=\"5\" fill=\"#f2c230\" transform=\"rotate(-12 48 47)\"/><path d=\"M92 28 l16 -2 l-10 12 z\" fill=\"#333\"/></g><g transform=\"translate(300,60)\"><rect x=\"0\" y=\"20\" width=\"60\" height=\"78\" rx=\"6\" fill=\"#5b8fd6\"/><rect x=\"8\" y=\"30\" width=\"44\" height=\"26\" fill=\"#fff\"/></g></svg>"
+   }
+  },
+  "steps": [
+   {
+    "phase": "도입",
+    "engine": "pick",
+    "title": "어디에 넣을까요?",
+    "prompt": "빈 페트병은 어느 통에 넣을까요? 생각한 통을 눌러 보세요.",
+    "hint": "통에 그려진 그림을 보세요. 병 그림이 있는 통은 어느 것인가요?",
+    "praise": "맞아요! 병 그림이 있는 노란 통이에요.",
+    "choices": [
+     {
+      "art": "페트통",
+      "label": "투명 페트병 통",
+      "correct": true
+     },
+     {
+      "art": "종이통",
+      "label": "종이류 통",
+      "hint": "이 통에는 종이 그림이 있어요."
+     }
+    ]
+   },
+   {
+    "phase": "전개",
+    "engine": "mark",
+    "title": "다 쓴 물건 찾기",
+    "prompt": "책상에서 다 쓴 신문지와 빈 병을 찾아 눌러 표시해요.",
+    "hint": "연필과 공책은 아직 쓰는 물건이에요. 신문지와 병을 찾아보세요.",
+    "praise": "신문지와 빈 병을 모두 찾았어요!",
+    "scene": "책상",
+    "targets": [
+     {
+      "box": [
+       0.08,
+       0.36,
+       0.32,
+       0.44
+      ],
+      "label": "신문지"
+     },
+     {
+      "box": [
+       0.49,
+       0.2,
+       0.19,
+       0.6
+      ],
+      "label": "빈 페트병"
+     }
+    ],
+    "decoys": [
+     {
+      "box": [
+       0.69,
+       0.62,
+       0.27,
+       0.14
+      ],
+      "hint": "연필은 아직 쓰는 물건이에요."
+     },
+     {
+      "box": [
+       0.75,
+       0.3,
+       0.15,
+       0.34
+      ],
+      "hint": "공책은 아직 쓰는 물건이에요."
+     }
+    ]
+   },
+   {
+    "phase": "전개",
+    "engine": "listen",
+    "title": "듣고 찾기",
+    "prompt": "설명을 듣고 알맞은 물건을 눌러요.",
+    "hint": "한 번 더 듣고, 무엇으로 만든 물건인지 살펴보세요.",
+    "praise": "설명을 잘 듣고 모두 찾았어요!",
+    "items": [
+     {
+      "art": "신문지",
+      "label": "신문지",
+      "say": "종이로 만들었어요. 글자가 가득 있어요.",
+      "why": "맞아요. 글자가 가득한 종이, 신문지예요."
+     },
+     {
+      "art": "투명병",
+      "label": "페트병",
+      "say": "속이 다 보이는 투명한 병이에요.",
+      "why": "맞아요. 속이 보이는 투명한 페트병이에요."
+     },
+     {
+      "art": "종이상자",
+      "label": "종이 상자",
+      "say": "물건을 담는 네모난 종이예요.",
+      "why": "맞아요. 네모난 종이 상자예요."
+     }
+    ]
+   },
+   {
+    "phase": "전개",
+    "engine": "compare",
+    "title": "라벨을 떼면?",
+    "prompt": "버튼을 눌러 병이 어떻게 달라지는지 봐요.",
+    "hint": "두 버튼을 번갈아 눌러 보세요. 빨간 라벨이 있는 병과 없는 병이 있어요.",
+    "praise": "맞아요! 라벨을 떼면 병이 투명해져요.",
+    "states": [
+     {
+      "label": "라벨 있음",
+      "art": "라벨병",
+      "text": "빨간 라벨이 붙어 있어요."
+     },
+     {
+      "label": "라벨 뗌",
+      "art": "투명병",
+      "text": "라벨을 떼니 병이 투명해요."
+     }
+    ],
+    "question": "통에 넣을 수 있는 병은 어느 것일까요?",
+    "choices": [
+     {
+      "art": "투명병",
+      "label": "라벨을 뗀 병",
+      "correct": true,
+      "why": "맞아요! 라벨을 떼고 투명한 병만 넣어요."
+     },
+     {
+      "art": "라벨병",
+      "label": "라벨이 있는 병",
+      "hint": "빨간 라벨이 아직 붙어 있어요. 먼저 떼어야 해요."
+     }
+    ]
+   },
+   {
+    "phase": "전개",
+    "engine": "connect",
+    "title": "물건과 통 잇기",
+    "prompt": "물건과 알맞은 통을 선으로 이어요. 두 그림을 차례로 눌러도 돼요.",
+    "hint": "통에 그려진 그림과 같은 물건을 찾아보세요.",
+    "praise": "물건과 통을 모두 잘 이었어요.",
+    "pairs": [
+     {
+      "a": {
+       "art": "신문지",
+       "label": "신문지"
+      },
+      "b": {
+       "art": "종이통",
+       "label": "종이류 통"
+      },
+      "hint": "신문지는 종이예요. 종이 그림이 있는 통을 찾아요."
+     },
+     {
+      "a": {
+       "art": "투명병",
+       "label": "투명 페트병"
+      },
+      "b": {
+       "art": "페트통",
+       "label": "투명 페트병 통"
+      },
+      "hint": "병 그림이 있는 통을 찾아요."
+     }
+    ]
+   },
+   {
+    "phase": "전개",
+    "engine": "custom",
+    "title": "페트병 버릴 준비",
+    "prompt": "페트병을 버리기 전에 준비해요. 번호 순서대로 눌러 보세요.",
+    "praise": "라벨을 떼고 납작하게 해서 넣었어요. 아주 잘했어요!",
+    "art": "라벨병",
+    "fallback": "선생님과 함께 진짜 페트병의 라벨을 떼어 보세요.",
+    "data": {
+     "pics": [
+      "라벨병",
+      "투명병",
+      "납작병"
+     ],
+     "bin": "페트통"
+    }
+   },
+   {
+    "phase": "전개",
+    "engine": "sort",
+    "title": "알맞은 통에 담기",
+    "prompt": "물건을 알맞은 통에 넣어요. 물건을 누르고 통을 눌러도 돼요.",
+    "hint": "물건이 종이인지 페트병인지 살펴보세요.",
+    "praise": "모두 알맞은 통에 넣었어요!",
+    "bins": [
+     {
+      "id": "paper",
+      "label": "종이류",
+      "art": "종이통"
+     },
+     {
+      "id": "pet",
+      "label": "투명 페트병",
+      "art": "페트통"
+     }
+    ],
+    "items": [
+     {
+      "art": "신문지",
+      "label": "신문지",
+      "bin": "paper",
+      "hint": "신문지는 종이예요."
+     },
+     {
+      "art": "투명병",
+      "label": "페트병",
+      "bin": "pet",
+      "hint": "투명한 병이에요."
+     },
+     {
+      "art": "종이상자",
+      "label": "종이 상자",
+      "bin": "paper",
+      "hint": "상자는 종이로 만들었어요."
+     },
+     {
+      "art": "납작병",
+      "label": "납작한 페트병",
+      "bin": "pet",
+      "hint": "납작해도 페트병이에요."
+     }
+    ]
+   },
+   {
+    "phase": "전개",
+    "engine": "trace",
+    "title": "낱말 쓰기",
+    "prompt": "흐린 글씨 위에 따라 써요.",
+    "praise": "끝까지 잘 썼어요!",
+    "rounds": [
+     {
+      "prompt": "‘종이’를 따라 써요.",
+      "text": "종이",
+      "praise": "‘종이’를 잘 썼어요."
+     },
+     {
+      "prompt": "‘페트병’을 따라 써요.",
+      "text": "페트병",
+      "praise": "‘페트병’을 잘 썼어요."
+     }
+    ]
+   },
+   {
+    "phase": "전개",
+    "engine": "express",
+    "title": "내가 할 일 말하기",
+    "prompt": "그림을 골라 내가 할 일을 말해요.",
+    "praise": "내가 할 일을 잘 전했어요.",
+    "frame": "나는 ___ ___에 넣을래요.",
+    "parts": [
+     {
+      "ask": "무엇을?",
+      "choices": [
+       {
+        "art": "신문지",
+        "label": "신문지를"
+       },
+       {
+        "art": "납작병",
+        "label": "페트병을"
+       },
+       {
+        "art": "종이상자",
+        "label": "종이 상자를"
+       }
+      ]
+     },
+     {
+      "ask": "어디에?",
+      "choices": [
+       {
+        "art": "종이통",
+        "label": "종이류 통"
+       },
+       {
+        "art": "페트통",
+        "label": "페트병 통"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "phase": "정리",
+    "engine": "review",
+    "title": "오늘 배운 것",
+    "prompt": "그림을 누르면 다시 들을 수 있어요.",
+    "cards": [
+     {
+      "art": "신문지",
+      "text": "신문지는 종이류 통에 넣어요."
+     },
+     {
+      "art": "라벨병",
+      "text": "페트병은 라벨을 떼요."
+     },
+     {
+      "art": "페트통",
+      "text": "투명 페트병은 페트병 통에 넣어요."
+     }
+    ]
+   },
+   {
+    "phase": "퀴즈",
+    "engine": "quiz",
+    "title": "퀴즈",
+    "prompt": "배운 것을 떠올리며 풀어요.",
+    "questions": [
+     {
+      "q": "신문지는 어느 통에 넣을까요?",
+      "art": "신문지",
+      "hint": "신문지는 무엇으로 만들었나요?",
+      "why": "맞아요. 신문지는 종이류 통에 넣어요.",
+      "choices": [
+       {
+        "art": "종이통",
+        "label": "종이류 통",
+        "correct": true
+       },
+       {
+        "art": "페트통",
+        "label": "투명 페트병 통"
+       }
+      ]
+     },
+     {
+      "q": "페트병을 버리기 전에 무엇을 뗄까요?",
+      "art": "라벨병",
+      "hint": "병에 붙은 빨간 것을 보세요.",
+      "why": "맞아요. 라벨을 떼고 버려요.",
+      "choices": [
+       {
+        "label": "라벨",
+        "correct": true
+       },
+       {
+        "label": "뚜껑 그림"
+       },
+       {
+        "label": "아무것도 안 떼요"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "js": "var pics=data.pics||[],state=0;\nvar pic=api.el(\"div\",\"pet-pic\"),row=api.el(\"div\",\"row\");\nfunction show(){pic.textContent=\"\";var a=api.art(pics[state]);a.style.setProperty(\"--ah\",\"34vh\");pic.appendChild(a);}\nvar b1=api.btn(\"bigbtn\",\"① 라벨 떼기\",function(){state=1;show();b1.disabled=true;b2.disabled=false;api.note(\"라벨을 뗐어요. 병이 투명해졌어요.\");});\nvar b2=api.btn(\"bigbtn\",\"② 납작하게 하기\",function(){state=2;show();b2.disabled=true;bin.disabled=false;api.note(\"병이 납작해졌어요. 이제 통에 넣어요.\");});\nvar bin=api.card({art:data.bin,label:\"③ 통에 넣기\"});\nbin.style.setProperty(\"--ah\",\"14vh\");\nbin.addEventListener(\"click\",function(){pic.textContent=\"\";pic.appendChild(api.el(\"div\",\"pet-in\",\"✔ 통에 쏙!\"));bin.classList.add(\"ok\");bin.disabled=true;api.done();});\nb2.disabled=true;bin.disabled=true;\nrow.appendChild(b1);row.appendChild(b2);row.appendChild(bin);\nroot.appendChild(pic);root.appendChild(row);show();",
+ "css": ".custom .pet-pic{flex:1;display:flex;align-items:center;justify-content:center;min-height:30vh}\n.custom .pet-in{font-size:1.6em;font-weight:800;color:#2f8a4c}\n.custom .row .card{flex:0 1 240px}"
+}
