@@ -7,7 +7,7 @@
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
-body{font-family:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;background:#f7f6ee;color:#1d3a30;
+body{word-break:keep-all;overflow-wrap:anywhere;font-family:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;background:#f7f6ee;color:#1d3a30;
  font-size:clamp(28px,2.3vw,42px);line-height:1.35;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 body.hc{background:#fff;color:#000}
 #app{display:grid;grid-template-rows:auto 1fr auto;height:100vh;height:100dvh}
@@ -99,11 +99,19 @@ button:focus-visible{outline:5px solid #e0902a;outline-offset:2px}
 .pslot{position:absolute;border:4px dashed #245741;border-radius:12px;background:rgba(255,255,255,.75);display:flex;align-items:center;justify-content:center;font-weight:800}
 .paste .tray .card{--ah:10vh;min-height:max(56px,calc(80px*var(--k,1)))}
 .pslot.full{border-style:solid;background:#fff}
+.pslot.shas{flex-direction:column;align-items:stretch;justify-content:flex-start;padding:2px;overflow:hidden}
+.shead{flex:1 1 0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:.7em;line-height:1.15;--ah:100%;--ak:1}
+.shead .art{flex:1 1 0;min-height:0;display:flex;align-items:center;justify-content:center}.shead .art img,.shead .art canvas{max-height:100%;max-width:100%;width:auto;height:100%;object-fit:contain}
+.sdrop{flex:0 0 36%;min-height:0;display:flex;align-items:center;justify-content:center;border-top:3px dashed #245741}
+.pslot.shas.full .sdrop{border-top-style:solid;background:#e6f4ea}.pslot .sdrop .card .art-text{font-size:.9em}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .pslot .card{width:100%;height:100%;min-height:0;padding:0;border:0;background:transparent;--ah:100%;--ak:1}
 .pslot .card .art{height:100%;width:100%}.pslot .card .lb,.pslot .card .badge{display:none}
 /* 따라쓰기 */
 .pad{position:relative;width:min(100%,calc(46vh*var(--r,2.4)*var(--k,1)));aspect-ratio:var(--r,2.4);margin:0 auto;background:#fff;border:4px solid #245741;border-radius:18px;overflow:hidden;flex:none}
 .pad .guide{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;--ah:100%;--ak:1}
+.twrap{display:flex;gap:.6em;align-items:center;justify-content:center}.twrap .tpic{flex:0 1 auto;--ah:30vh;max-width:24%}.twrap .pad{margin:0;width:min(72%,calc(46vh*var(--r,2.4)*var(--k,1)))}
+@media (orientation:portrait){.twrap{flex-direction:column}.twrap .tpic{--ah:16vh;max-width:60%}.twrap .pad{width:min(100%,calc(46vh*var(--r,2.4)*var(--k,1)))}}
 .pad .guide svg{width:100%;height:100%}
 .pad .guide.off{visibility:hidden}
 .pad canvas.ink{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
@@ -113,7 +121,7 @@ button:focus-visible{outline:5px solid #e0902a;outline-offset:2px}
 .qtext{font-size:1.1em;font-weight:800;margin:0}
 .finish{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6em;text-align:center}
 .finish .big{font-size:1.5em;font-weight:800}
-.review .card{--ah:30vh;font-size:1.05em}
+.review .card{--ah:30vh;font-size:1.05em}.review .arts{display:flex;gap:.3em;justify-content:center;align-items:center;--ah:18vh}.review .arts .art{flex:0 1 auto;min-width:0}
 .bigbtn{font-size:1em;font-weight:800;padding:.4em 1em;background:#245741;color:#fff;border-color:#245741}
 .custom{flex:1;display:flex;flex-direction:column;gap:.5em}
 /* 수학·실험·악기·영상 */
@@ -251,8 +259,8 @@ function art(ref){
   if(c&&(c[2]<0.999||c[3]<0.999)){
    var cv=document.createElement("canvas");cv.width=4;cv.height=3;box.appendChild(cv);
    im.onload=function(){var sw=Math.max(1,Math.round(im.naturalWidth*c[2])),sh=Math.max(1,Math.round(im.naturalHeight*c[3]));
-    var k=Math.min(1,1400/Math.max(sw,sh));cv.width=Math.max(1,Math.round(sw*k));cv.height=Math.max(1,Math.round(sh*k));
-    cv.getContext("2d").drawImage(im,im.naturalWidth*c[0],im.naturalHeight*c[1],sw,sh,0,0,cv.width,cv.height);ready(box);};
+    var mx=Math.max(sw,sh),k=mx>1400?1400/mx:mx<640?Math.min(4,640/mx):1;cv.width=Math.max(1,Math.round(sw*k));cv.height=Math.max(1,Math.round(sh*k));
+    var g2=cv.getContext("2d");g2.imageSmoothingEnabled=true;try{g2.imageSmoothingQuality="high";}catch(e){}g2.drawImage(im,im.naturalWidth*c[0],im.naturalHeight*c[1],sw,sh,0,0,cv.width,cv.height);ready(box);};
   }else{box.appendChild(im);im.onload=function(){ready(box);};}
   im.src=IM[a.img];
  }else if(a.text){box.className="art art-text";box.textContent=a.text;}
@@ -269,8 +277,9 @@ function scene(ref){
 }
 function card(it,cls){
  var b=el("button","card"+(cls?" "+cls:""));b.type="button";
- if(it&&it.art){var a=art(it.art);if(!a.classList.contains("art-none"))b.appendChild(a);}
- if(it&&it.label)b.appendChild(el("span","lb",it.label));
+ var same=false;
+ if(it&&it.art){var a=art(it.art);if(!a.classList.contains("art-none")){b.appendChild(a);same=a.classList.contains("art-text")&&a.textContent===String(it.label||"");}}
+ if(it&&it.label){var lb=el("span","lb",it.label);if(same){lb.className="lb vh";}b.appendChild(lb);}
  return b;
 }
 function badge(b,t){var x=b.querySelector(".badge");if(!x){x=el("span","badge");b.appendChild(x);}x.textContent=t;}
@@ -416,13 +425,16 @@ E.mark=function(s,w,api){
 E.paste=function(s,w,api){
  var root=el("div","paste"),sc=scene(s.scene);sc.style.setProperty("--sh","34vh");var _0,tray=el("div","tray"),slots=s.slots||[],used={},left=slots.length;
  root.style.cssText="display:flex;flex-direction:column;gap:.5em";
- slots.forEach(function(k){used[k.piece]=1;var z=el("div","zone pslot","?");z.dataset.piece=k.piece;pct(z,k.box);sc.appendChild(z);});
+ slots.forEach(function(k){used[k.piece]=1;var z=el("div","zone pslot","?");z.dataset.piece=k.piece;pct(z,k.box);
+  if(k.art||k.label){z.textContent="";z.classList.add("shas");var h=el("span","shead");if(k.art){var ha=art(k.art);if(!ha.classList.contains("art-none"))h.appendChild(ha);}
+   if(k.label)h.appendChild(el("span","lb",k.label));z.appendChild(h);z.appendChild(el("span","sdrop","?"));}
+  sc.appendChild(z);});
  var ps=(s.pieces||[]).filter(function(p){return level===3||used[p.id];});
  mix(ps).forEach(function(p){var c=card(p,"piece");c._it=p;tray.appendChild(c);});
  root.appendChild(sc);root.appendChild(tray);w.appendChild(root);
  placer(root,{onPick:function(p){say(p._it.label);},onPlace:function(p,z){
   if(!z.classList.contains("pslot")||z.classList.contains("full"))return;
-  if(String(p._it.id)===z.dataset.piece){z.textContent="";z.classList.add("full");p.classList.remove("piece","sel");z.appendChild(p);left--;
+  if(String(p._it.id)===z.dataset.piece){var dz=z.querySelector(".sdrop")||z;dz.textContent="";z.classList.add("full");p.classList.remove("piece","sel");dz.appendChild(p);left--;
    if(left<=0){tray.style.display="none";api.done(s.praise);}else api.note("잘 붙였어요! 다음 조각도 붙여 보세요.");}
   else api.hint(p._it.hint||s.hint||"다른 자리를 살펴보세요.");}});
 };
@@ -454,14 +466,17 @@ E.trace=function(s,w,api){
  tools.appendChild(btn("","전체 지우기",function(){strokes=[];draw();api.clear();}));
  tools.appendChild(show);
  tools.appendChild(btn("bigbtn","다 썼어요",function(){if(!strokes.length){api.hint(s.hint||"흐린 글씨 위에 손가락으로 따라 써 보세요.");return;}api.done(s.praise||"끝까지 잘 썼어요!");}));
- w.appendChild(pad);w.appendChild(tools);
+ if(s.art&&!s.scene){var pic=art(s.art);if(!pic.classList.contains("art-none")){var tw=el("div","twrap");pic.classList.add("tpic");tw.appendChild(pic);tw.appendChild(pad);w.appendChild(tw);}else w.appendChild(pad);}
+ else w.appendChild(pad);w.appendChild(tools);
  var on=function(){size();};window.addEventListener("resize",on);api.onCleanup(function(){window.removeEventListener("resize",on);});
  setTimeout(size,0);
 };
 
 E.review=function(s,w,api){
  var g=el("div","grid review");
- (s.cards||[]).forEach(function(c){var b=card({art:c.art,label:c.text});b.addEventListener("click",function(){
+ (s.cards||[]).forEach(function(c){var many=c.arts&&c.arts.length>1,b=card({art:many?null:(c.art||(c.arts&&c.arts[0])),label:c.text});
+  if(many){var rw=el("span","arts");c.arts.slice(0,3).forEach(function(n){var x=art(n);if(!x.classList.contains("art-none"))rw.appendChild(x);});b.insertBefore(rw,b.firstChild);}
+  b.addEventListener("click",function(){
    var o=g.querySelectorAll(".sel");for(var i=0;i<o.length;i++)o[i].classList.remove("sel");b.classList.add("sel");touched=true;say(c.text);});g.appendChild(b);});
  w.appendChild(g);api.finish();
 };
@@ -519,7 +534,7 @@ E.express=function(s,w,api){
  if(s.scene){var a=art(s.scene);a.style.setProperty("--ah","26vh");root.appendChild(a);}
  root.appendChild(strip);
  parts.forEach(function(p,pi){var box=el("div","part"),g=el("div","grid");if(p.ask)box.appendChild(el("div","ask",p.ask));
-  cap(p.choices||[],2,3).forEach(function(c){var b=card(c,"choice");b.addEventListener("click",function(){
+  cap(p.choices||[],parts.length===1?3:2,parts.length===1?4:3).forEach(function(c){var b=card(c,"choice");b.addEventListener("click",function(){
    var o=g.querySelectorAll(".sel");for(var i=0;i<o.length;i++){o[i].classList.remove("sel");var x=o[i].querySelector(".badge");if(x)o[i].removeChild(x);}
    b.classList.add("sel");badge(b,"✔ 골랐어요");chosen[pi]=c;if(!fin)say(c.label);upd();});g.appendChild(b);});
   box.appendChild(g);root.appendChild(box);});

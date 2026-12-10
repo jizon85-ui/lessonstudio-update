@@ -157,18 +157,19 @@ code가 1인 custom 단계의 자바스크립트 함수 본문(대표 활동)
   (viewBox 필수, 단순한 도형 몇 개, 구별 단서가 분명하게). 핵심 그림을 이모지나 글자 카드로 대신하지 않는다.
 - 모든 단계 공통: {"phase":"도입|전개|정리|퀴즈","engine":"...","title":"짧은 제목","prompt":"학생에게 하는 한 문장 지시",
   "hint":"오답일 때 어디를 볼지 알려 주는 말","praise":"완성했을 때 칭찬과 이유"}
-- 엔진별 추가 항목:
+- 엔진별 추가 항목(아래에 적힌 항목만 화면에 나타난다. 적혀 있지 않은 항목을 지어 쓰면 버려져 활동이 설명과 달라지므로 쓰지 않는다):
   pick    {"choices":[{"art":"이름","label":"낱말","correct":true,"hint":"이 보기를 골랐을 때의 힌트","why":"정답 이유"}], "open":true면 정답 없는 개방형}
   connect {"pairs":[{"a":{"art":"이름","label":"낱말"},"b":{"art":"이름","label":"낱말"},"hint":"..."}]}  2~4쌍
   sort    {"bins":[{"id":"a","label":"통 이름","art":"이름"}],"items":[{"art":"이름","label":"낱말","bin":"a","hint":"..."}]}
   order   {"items":[{"art":"이름","label":"낱말"}]}  정답 순서대로 3~5개
   mark    {"scene":"이름","targets":[{"box":[x,y,w,h],"label":"표시할 곳의 이름"}],"decoys":[{"box":[x,y,w,h],"hint":"..."}]}  box는 scene 안의 0~1 비율
-  trace   {"text":"따라 쓸 낱말(6자 이내)"} 또는 {"scene":"이름"}
-  paste   {"scene":"이름","slots":[{"box":[x,y,w,h],"piece":"p1"}],"pieces":[{"id":"p1","art":"이름","label":"낱말"}]}  남는 조각은 헷갈리는 보기
-  review  {"cards":[{"art":"이름","text":"짧은 문장"}]}  앞에서 실제 쓴 그림 2~3개
+  trace   {"text":"따라 쓸 낱말(6자 이내)","art":"낱말 옆에 보여 줄 그림(선택)"} 또는 {"scene":"이름"}
+  paste   {"scene":"이름","slots":[{"box":[x,y,w,h],"piece":"p1"}],"pieces":[{"id":"p1","art":"이름","label":"낱말"}]}  남는 조각은 헷갈리는 보기.
+          자리마다 그림이나 이름표가 필요하면 slots 항목에 "art":"이름","label":"낱말"을 더한다(그 아래 칸에 조각을 붙인다). 조각은 언제나 아래 조각 모음에서 시작한다(자리에 미리 붙여 둘 수 없다)
+  review  {"cards":[{"art":"이름","text":"짧은 문장"}]}  앞에서 실제 쓴 그림 2~3개. 한 카드에 그림을 여럿 보이려면 "arts":["이름","이름"](3개까지)
   quiz    {"questions":[{"q":"질문","art":"이름","choices":[{"label":"낱말","art":"이름","correct":true}],"hint":"...","why":"..."}]}  3문제
   listen  {"items":[{"art":"이름","label":"낱말","say":"들려줄 말(낱말 또는 그 그림의 특징 설명)","why":"..."}]}  2~4개. 프로그램이 하나씩 들려주고 학생이 맞는 그림을 누른다. 글자 힌트도 프로그램이 보여 준다
-  express {"scene":"이름(선택)","frame":"나는 ___에서 ___을 해요.","parts":[{"ask":"어디에서?","choices":[{"art":"이름","label":"낱말"}]}]}  정답 없는 의사표현. frame의 ___ 개수와 parts 개수(1~3)가 같다. label은 frame에 넣었을 때 문장이 자연스럽게 쓴다
+  express {"scene":"이름(선택)","frame":"나는 ___에서 ___을 해요.","parts":[{"ask":"어디에서?","choices":[{"art":"이름","label":"낱말"}]}]}  정답 없는 의사표현. frame의 ___ 개수와 parts 개수(1~3)가 같다. 보기는 부분마다 2~4개(도움 '보통'에서는 앞의 3개, 부분이 하나뿐이면 4개까지 보인다). label은 frame에 넣었을 때 문장이 자연스럽게 쓴다
   compare {"states":[{"label":"버튼 낱말","art":"이름","text":"이 상태를 설명하는 짧은 문장"}],"question":"모두 본 뒤 묻는 말","choices":[{"art":"이름","label":"낱말","correct":true,"hint":"...","why":"..."}]}  상태 2~3개. 학생이 버튼으로 그림을 바꿔 보며 비교한다. choices는 생략 가능
   math    {"expr":"3 + 2(식이 있으면)","groups":[{"art":"이름","label":"사과","n":3},{"art":"이름","label":"사과","n":2}],"op":"+ 또는 - 또는 생략","answer":5,"unit":"개","hint":"...","why":"..."}
           학생이 그림을 하나씩 눌러 세고 숫자판으로 답을 쓴다. groups의 n은 1~12, 모두 합쳐 20 이하. answer는 0~999의 정수. 세기만 하면 groups 하나, 덧셈·뺄셈·비교는 둘. 보통 rounds 3~4문제로 쓴다
@@ -680,6 +681,7 @@ class Checker:
     def e_trace(self, s, errs, _):
         s["text"] = _text(s.get("text"))
         has_scene = self.ref(s, "scene")
+        self.ref(s)
         if not s["text"] and not has_scene:
             errs.append("따라 쓸 text 또는 scene이 필요")
         if len(s["text"]) > 12:
@@ -697,6 +699,9 @@ class Checker:
         slots = [t for t in self._boxes(s.get("slots"), "piece") if _text(t.get("piece")) in ids]
         for t in slots:
             t["piece"] = _text(t["piece"])
+            self.ref(t)
+            if "label" in t:
+                t["label"] = _text(t["label"])
         s["pieces"], s["slots"] = pieces, slots
         if not slots:
             errs.append("붙일 자리(slots)와 맞는 조각(pieces)이 필요")
@@ -725,6 +730,12 @@ class Checker:
             if isinstance(c, dict) and _text(c.get("text") or c.get("label")):
                 c["text"] = _text(c.get("text") or c.get("label"))
                 self.ref(c)
+                if isinstance(c.get("arts"), list):
+                    c["arts"] = [a for a in c["arts"] if isinstance(a, str) and a in self.arts][:3]
+                    if c["arts"] and not c.get("art"):
+                        c["art"] = c["arts"][0]
+                if not c.get("arts"):
+                    c.pop("arts", None)
                 cards.append(c)
         s["cards"] = cards
         if not cards:
@@ -1057,12 +1068,16 @@ def teacher_guide(lesson):
 def lesson_filename(subject, unit, period, content):
     """'과학_7단원_3차시(내용)' 꼴의 파일 이름(확장자 없음). 비어 있는 부분은 뺀다."""
     def clean(v, limit):
-        return re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", _text(v)).strip(" ._")[:limit]
+        v = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", _text(v)).strip(" ._")
+        if len(v) > limit:  # 낱말 중간에서 끊기지 않게 띄어쓰기 자리에서 자른다
+            cut = v[:limit + 1]
+            v = cut[:cut.rfind(" ")] if " " in cut[limit // 2:] else v[:limit]
+        return v.strip(" ._")
     subject = clean(subject, 20)
     if subject == SUBJECT_AUTO or subject.startswith("자동"):
         subject = ""
     subject = subject.split("(")[0].strip()
-    unit, period, content = clean(unit, 12), clean(period, 12), clean(content, 30)
+    unit, period, content = clean(unit, 12), clean(period, 12), clean(content, 60)
     if unit and re.fullmatch(r"\d+", unit):
         unit += "단원"
     if period and re.fullmatch(r"\d+(?:[-~]\d+)?", period):

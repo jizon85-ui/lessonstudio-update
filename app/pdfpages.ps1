@@ -19,7 +19,7 @@ for($i=0;$i -lt $pdf.PageCount;$i++) {
     $page=$pdf.GetPage($i)
     $stream=[Windows.Storage.Streams.InMemoryRandomAccessStream,Windows.Storage.Streams,ContentType=WindowsRuntime]::new()
     $opts=[Windows.Data.Pdf.PdfPageRenderOptions]::new()
-    $opts.DestinationWidth=1200
+    $opts.DestinationWidth=2000
     $opts.BitmapEncoderId=[Windows.Graphics.Imaging.BitmapEncoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]::PngEncoderId
     $task=$action.Invoke($null,@($page.RenderToStreamAsync($stream,$opts)))
     $task.Wait()

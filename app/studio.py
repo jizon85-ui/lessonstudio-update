@@ -226,7 +226,7 @@ def read_sources(files, folder):
         elif ext == ".pdf":
             with tempfile.TemporaryDirectory() as tmp:
                 if shutil.which("pdftoppm"):
-                    result = run_quiet(["pdftoppm", "-scale-to", "1400", "-png", str(file), str(Path(tmp) / "page")], timeout=180)
+                    result = run_quiet(["pdftoppm", "-scale-to", "2000", "-png", str(file), str(Path(tmp) / "page")], timeout=180)
                 else:
                     result = run_quiet(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
                                         str(resource("pdfpages.ps1")), str(file), tmp], timeout=180)
@@ -314,7 +314,7 @@ def images_for_ai(pictures):
 
 
 def data_uri(path):
-    data, mime = shrink(path, 1400, 85)
+    data, mime = shrink(path, 2200, 85)
     return "data:%s;base64,%s" % (mime, base64.b64encode(data).decode("ascii"))
 
 

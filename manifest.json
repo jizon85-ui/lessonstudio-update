@@ -1,24 +1,24 @@
 {
- "version": "2026.12.10.7",
+ "version": "2026.12.10.8",
  "exe": 2,
  "min_exe": 2,
- "notes": "캡처한 그림을 Ctrl+V로 수업 자료에 바로 넣기",
+ "notes": "붙이기 판 자리에 사진·이름표 표시, 따라쓰기 옆 그림, 정리 카드 그림 여러 장, 작은 그림 크게, 그림 화질 높임, 파일 이름 잘림 수정",
  "files": {
   "studio.py": {
-   "sha256": "39a488004c9f49c40083e7d8141e3d3224c17ad35df65e93960ad4a0343648de",
+   "sha256": "416b244db60e77199e14eb162a3b02f27626bc34049f904f9010fcc716471e58",
    "size": 122108
   },
   "lesson_core.py": {
-   "sha256": "cf35e496eaeedeb0d05cbd6a047ef2c358ddafd8af027f78d2f49bdf48ea47d3",
-   "size": 64551
+   "sha256": "306fa9088c7fba7caad52ffcd84665469bb58c9981f8541075499aa5ef585cbd",
+   "size": 65910
   },
   "updater.py": {
    "sha256": "dec561e9c5f15a7ec81ac2b8257a11dabd8d6ac7958e276fe46363a54a7379c2",
    "size": 5201
   },
   "lesson_template.html": {
-   "sha256": "b7599ef2f9e96e2ee78f3458d7e6b1c07a3b101be711904f43751c0d81dde4fc",
-   "size": 58131
+   "sha256": "86a7d3596636af814fb17202176b2be075749fffd11ba5c3f15d965a4aed1d34",
+   "size": 60541
   },
   "example_lesson.json": {
    "sha256": "17546c100bbf8b4b58555a1f6d56de675456cc70593c06aa0696694fe3d78a36",
@@ -29,7 +29,7 @@
    "size": 7759
   },
   "pdfpages.ps1": {
-   "sha256": "5e2e4b1e26de0689d47589c283b7b70f9b9db9c9c4e050c883e1cba0ffa0984a",
+   "sha256": "0b8f24af029c58330add23874341b8b40f7c385d9aa50283dad7abff43419575",
    "size": 2059
   },
   "icon.ico": {
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "3b4194f289ab79b3fd26e635777545f0b9f5d8ce3364b40472d5cbe7f8999d6c",
+   "sha256": "a70868cc94486b6b3981ab7da48e17bf323cffcc67cbfdef11c886e9d46faef4",
    "size": 37
   }
  }
