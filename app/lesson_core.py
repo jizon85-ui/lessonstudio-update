@@ -7,8 +7,8 @@ import copy
 import json
 import re
 
-ENGINES = ("pick", "connect", "sort", "order", "mark", "trace", "paste", "listen", "express", "compare", "math", "lab", "instrument", "video", "quiz", "review", "custom")
-ROUND_ENGINES = ("pick", "connect", "sort", "order", "mark", "trace", "paste", "listen", "express", "compare", "math", "lab", "instrument")
+ENGINES = ("pick", "connect", "sort", "order", "mark", "color", "trace", "paste", "listen", "express", "compare", "math", "lab", "instrument", "video", "quiz", "review", "custom")
+ROUND_ENGINES = ("pick", "connect", "sort", "order", "mark", "color", "trace", "paste", "listen", "express", "compare", "math", "lab", "instrument")
 INSTRUMENTS = {"janggu": ("덩", "쿵", "덕", "기덕"), "buk": ("둥", "딱"), "drum": ("쿵", "탁", "치"),
                "xylophone": ("도", "레", "미", "파", "솔", "라", "시", "높은 도"), "piano": ("도", "레", "미", "파", "솔", "라", "시", "높은 도"),
                "guitar": ("C", "G", "Am", "F", "Em", "D", "Dm")}
@@ -20,8 +20,10 @@ CSP = ('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'
        'media-src data: blob:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; font-src data:; '
        'base-uri \'none\'; form-action \'none\'">')
 
+COLOR_NAMES = ("빨강", "주황", "노랑", "연두", "초록", "하늘", "파랑", "보라", "분홍", "갈색", "회색", "검정")
+
 ENGINE_NAMES = {
-    "pick": "그림 고르기", "connect": "연결(선 긋기)", "sort": "분류함", "order": "순서 배열", "mark": "그림에 표시·색칠",
+    "pick": "그림 고르기", "connect": "연결(선 긋기)", "sort": "분류함", "order": "순서 배열", "mark": "그림에 표시", "color": "색칠하기",
     "trace": "따라쓰기", "paste": "오려 붙이기", "listen": "듣고 고르기", "express": "그림으로 말하기",
     "compare": "바꿔 보고 비교", "math": "수학 문제 풀기", "lab": "모의 실험", "instrument": "악기 체험", "video": "영상 보기", "quiz": "퀴즈", "review": "정리", "custom": "새로 고안한 활동",
 }
@@ -46,7 +48,7 @@ def student_rule(profiles, n, writing=True):
     names = [p.get("학생") for p in (profiles or []) if p.get("학생")]
     lines = [TIME_RULE % n]
     lines.append("[공통 활동] 누구나 할 수 있는 조작은 학급 공통 활동으로 넣는다: 그림 선택하기(pick), 오려 붙여서 옮기기(paste), "
-                 "선으로 연결하기(connect), 분류함에 담기(sort), 순서 놓기(order), 색칠·표시하기(mark) 등. 이 가운데 과목과 차시에 맞는 것만 고른다(전부 넣지 않는다). "
+                 "선으로 연결하기(connect), 분류함에 담기(sort), 순서 놓기(order), 색칠하기(color), 표시하기(mark) 등. 이 가운데 과목과 차시에 맞는 것만 고른다(전부 넣지 않는다). "
                  "전개 활동의 절반 이상은 이런 공통 활동이다. "
                  "공통 활동도 문제 수와 내용을 충분히 채워 단순하지 않게 한다.")
     if writing:
@@ -114,7 +116,7 @@ VARIETY_RULE = (
 )
 
 ENGINE_LIST = (
-    'engine은 pick(그림 고르기), connect(선 긋기·짝짓기), sort(분류함에 담기), order(순서 배열), mark(장면 그림에서 해당하는 곳을 눌러 표시·색칠), '
+    'engine은 pick(그림 고르기), connect(선 긋기·짝짓기), sort(분류함에 담기), order(순서 배열), mark(장면 그림에서 해당하는 곳을 눌러 표시), color(색을 골라 손가락으로 문질러 칠하거나 칸을 눌러 채우는 진짜 색칠하기), '
     'trace(따라쓰기·따라 그리기), paste(오려 붙여 장면 완성), listen(소리·설명 듣고 알맞은 그림 고르기), '
     'express(그림·낱말을 골라 문장을 만들어 생각 전하기, 정답 없음), compare(버튼으로 상태를 바꿔 전후를 비교하고 달라진 점 찾기), '
     'math(그림을 눌러 세고 숫자판으로 답하는 수학 문제 풀이), lab(조건을 골라 실험하고 결과를 비교하는 모의 실험), '
@@ -163,6 +165,11 @@ code가 1인 custom 단계의 자바스크립트 함수 본문(대표 활동)
   sort    {"bins":[{"id":"a","label":"통 이름","art":"이름"}],"items":[{"art":"이름","label":"낱말","bin":"a","hint":"..."}]}
   order   {"items":[{"art":"이름","label":"낱말"}]}  정답 순서대로 3~5개
   mark    {"scene":"이름","targets":[{"box":[x,y,w,h],"label":"표시할 곳의 이름"}],"decoys":[{"box":[x,y,w,h],"hint":"..."}]}  box는 scene 안의 0~1 비율
+  color   {"scene":"이름","colors":["빨강","파랑","노랑"],"targets":[{"box":[x,y,w,h],"label":"칠할 부분의 이름","color":"파랑"}]}
+          학생이 색을 고른 뒤 손가락으로 문질러 칠하거나(붓) 선으로 둘러싸인 칸을 눌러 채운다(채우기). 지우개·되돌리기는 프로그램이 준다.
+          colors는 빨강·주황·노랑·연두·초록·하늘·파랑·보라·분홍·갈색·회색·검정 중 2~8개. targets는 꼭 칠해야 하는 부분(생략하면 자유 색칠), color는 정해진 색이 있을 때만 적는다.
+          scene은 교과서 그림을 쓰거나, 흰 바탕에 굵은 검은 선(stroke-width 3 이상, fill은 white)으로 칸이 닫힌 밑그림 svg를 그린다. 색칠을 요청받았거나 색칠이 어울리면 반드시 이 엔진을 쓴다.
+          색칠을 custom이나 mark로 흉내 내어 누르면 색·무늬가 덧씌워지게 만들지 않는다
   trace   {"text":"따라 쓸 낱말(6자 이내)","art":"낱말 옆에 보여 줄 그림(선택)"} 또는 {"scene":"이름"}
   paste   {"scene":"이름","slots":[{"box":[x,y,w,h],"piece":"p1"}],"pieces":[{"id":"p1","art":"이름","label":"낱말"}]}  남는 조각은 헷갈리는 보기.
           자리마다 그림이나 이름표가 필요하면 slots 항목에 "art":"이름","label":"낱말"을 더한다(그 아래 칸에 조각을 붙인다). 조각은 언제나 아래 조각 모음에서 시작한다(자리에 미리 붙여 둘 수 없다)
@@ -179,7 +186,7 @@ code가 1인 custom 단계의 자바스크립트 함수 본문(대표 활동)
   instrument {"kind":"janggu|buk|drum|xylophone|piano|guitar","pattern":["덩","덕","쿵","덕"]}  소리는 프로그램이 만든다. pattern은 순서대로 누를 칸 이름 3~8개(없으면 자유 연주).
           칸 이름: janggu 덩·쿵·덕·기덕 / buk 둥·딱 / drum 쿵·탁·치 / xylophone·piano 도·레·미·파·솔·라·시·높은 도 / guitar C·G·Am·F·Em·D·Dm. 장단이나 가락은 교과서에 나온 것을 쓴다
   custom  {"code":1,"art":"이름","fallback":"코드가 실행되지 않을 때 교사와 함께 할 활동 한 문장","data":{이 활동에 넘길 내용}}  code는 1부터, 대표 활동이 1
-- 문제 여러 개: pick·connect·sort·order·mark·trace·paste·listen·express·compare 단계는 엔진별 항목 대신 "rounds":[{"prompt":"이 문제의 지시","hint":"...","praise":"...", 엔진별 항목}] 2~4개를 쓸 수 있다(보통 3~4개).
+- 문제 여러 개: pick·connect·sort·order·mark·color·trace·paste·listen·express·compare 단계는 엔진별 항목 대신 "rounds":[{"prompt":"이 문제의 지시","hint":"...","praise":"...", 엔진별 항목}] 2~4개를 쓸 수 있다(보통 3~4개).
   프로그램이 한 문제씩 보여 주고 학생이 '다음 문제'를 눌러 넘어간다. 쉬운 문제부터 적는다. 한 번 누르면 끝나는 활동이 되지 않게 pick과 mark는 rounds나 여러 정답으로 충분히 해 보게 한다.
 - 전개 단계마다 "for"에 활동안에서 정한 대상(학생N 또는 모두)을 그대로 적는다. 프로그램이 교사용 안내에만 쓰고 학생 화면에는 보이지 않는다.
 - 내용의 양: 전개 단계마다 그림을 3개 이상 쓰고, 힌트(hint)와 정답 이유(why·praise)를 보기마다 구체적으로 채운다. 빈약한 단계를 만들지 않는다.
@@ -207,7 +214,7 @@ MUST_HEAD = ("[교사가 꼭 반영하라고 한 내용 · 최우선] 아래는 
 WORKSHEET_RULE = ("[활동지 그대로 구현 · 최우선] 교사가 넣은 자료(글과 첨부 그림)에 활동지·학습지가 있다. 새 활동을 지어내지 말고 "
                   "그 활동지의 문항을 화면으로 옮긴다. 문항의 순서, 지시문, 보기, 낱말, 그림, 정답을 원본대로 유지하고 "
                   "학생이 종이에 하던 행동을 같은 종류의 조작으로 바꾼다: 선 긋기·짝짓기는 connect, 고르기·○표는 pick, "
-                  "분류·나누기는 sort, 순서 번호 쓰기는 order, 그림에서 찾아 표시·색칠은 mark, 따라 쓰기·낱말 쓰기는 trace, "
+                  "분류·나누기는 sort, 순서 번호 쓰기는 order, 그림에서 찾아 표시는 mark, 색칠은 color, 따라 쓰기·낱말 쓰기는 trace, "
                   "오려 붙이기·빈칸 채우기는 paste. 준비된 엔진으로 옮길 수 없는 문항은 대표 활동(custom)으로 그 문항 그대로 구현한다. "
                   "같은 종류의 문항이 여러 개면 한 단계 안에 묶어 넣는다. 활동지를 옮기는 데 필요하면 같은 engine을 세 번 이상 써도 된다. 활동지의 그림은 원본 그림을 crop으로 잘라 쓴다. "
                   "전개 단계는 활동지 문항으로 먼저 채우고, 문항이 모자랄 때만 같은 내용의 연습을 덧붙인다. "
@@ -677,6 +684,26 @@ class Checker:
             t["label"] = _text(t.get("label"))
         if not s["targets"]:
             errs.append("찾을 영역(targets)이 1개 이상 필요")
+
+    def e_color(self, s, errs, _):
+        if not self.ref(s, "scene"):
+            errs.append("색칠할 장면(scene) 그림이 없음")
+        names = []
+        for c in s.get("colors") if isinstance(s.get("colors"), list) else []:
+            n = _text(c.get("name") if isinstance(c, dict) else c)
+            if n in COLOR_NAMES and n not in names:
+                names.append(n)
+        s["targets"] = self._boxes(s.get("targets"))
+        for t in s["targets"]:
+            t["label"] = _text(t.get("label"))
+            c = _text(t.get("color"))
+            if c in COLOR_NAMES:
+                t["color"] = c
+                if c not in names:
+                    names.append(c)
+            else:
+                t.pop("color", None)
+        s["colors"] = names[:8] or ["빨강", "노랑", "초록", "파랑", "갈색", "검정"]
 
     def e_trace(self, s, errs, _):
         s["text"] = _text(s.get("text"))
