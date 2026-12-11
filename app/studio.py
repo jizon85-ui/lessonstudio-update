@@ -157,23 +157,33 @@ def usable_model(settings, provider, want):
     return want     # ChatGPT는 교사가 고른 모델을 그대로 쓴다(몰래 낮은 모델로 바꾸지 않는다)
 
 
-def probe_models(provider, limit=120):
-    """후보 모델마다 아주 짧은 질문을 보내 이 계정으로 쓸 수 있는지 알아본다. 쓸 수 있는 모델 id 목록."""
+LAST_FAIL = {"text": ""}
+
+
+def probe_models(provider, limit=150, why=None):
+    """후보 모델마다 아주 짧은 질문을 보내 이 계정으로 쓸 수 있는지 알아본다. 쓸 수 있는 모델 id 목록.
+
+    한 번에 하나씩 묻고(여러 개를 동시에 물으면 계정 제한에 걸려 되는 모델도 실패할 수 있다), 실패하면 한 번 더 해 본다.
+    why(dict)를 주면 안 된 모델의 이유(도구가 남긴 말)를 담는다."""
     func = ask_claude if provider == "Claude" else ask_codex
     names = [m for m in (CLAUDE_MODELS if provider == "Claude" else GPT_MODELS).values() if m]
-    found = {}
-
-    def one(model):
-        try:
-            found[model] = bool((func("한 글자로만 답한다.", "1", [], model, "low", None, None, limit, limit) or "").strip())
-        except Exception:
-            found[model] = False
-    threads = [threading.Thread(target=one, args=(m,), daemon=True) for m in names]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(limit + 20)
-    return [m for m in names if found.get(m)]
+    ok = []
+    for model in names:
+        reason = ""
+        for attempt in range(2):
+            LAST_FAIL["text"] = ""
+            try:
+                if (func("한 글자로만 답한다.", "1", [], model, "low", None, None, limit, limit) or "").strip():
+                    ok.append(model)
+                    reason = ""
+                    break
+                reason = "응답이 비어 있음"
+            except Exception as exc:
+                reason = (LAST_FAIL["text"] or str(exc))[-400:]
+            time.sleep(2)
+        if reason and why is not None:
+            why[model] = reason
+    return ok
 
 
 def gpt_label(model_id):
@@ -1284,6 +1294,7 @@ def ask_codex(system, text, images, model, effort, progress=None, cancel=None, t
         text_out = answer.read_text(encoding="utf-8", errors="replace") if answer.is_file() else ""
         if proc.returncode or not text_out.strip():
             said = " ".join(tail).lower()
+            LAST_FAIL["text"] = " ".join(x for x in tail if x)[-400:]
             if model and ("model" in said and any(w in said for w in ("not supported", "not found", "does not exist", "unsupported", "not available", "invalid"))):
                 raise RuntimeError("선택한 ChatGPT 모델(%s)을 이 계정에서 쓸 수 없어요. ‘설정’에서 모델을 ‘자동’이나 다른 모델로 바꿔 주세요." % model)
             raise RuntimeError("AI 생성 실패. 계정 사용 한도 또는 연결을 확인해 주세요."
@@ -1679,10 +1690,10 @@ def main():
                         if value[1] and value[0] in ("Claude", "ChatGPT"):
                             learn_models(value[0], value[2] if len(value) > 2 else "")
                 elif kind == "models":
-                    name, who, found = value
+                    name, who, found, why = value
                     probing.discard(name)
                     if found:
-                        settings.setdefault("models", {})[name] = {"who": who, "list": found}
+                        settings.setdefault("models", {})[name] = {"who": who, "list": found, "why": why}
                         save_settings(settings)
                         labels = [k.split(" (")[0] for k, v in (CLAUDE_MODELS if name == "Claude" else GPT_MODELS).items() if v in found]
                         if not busy_since[0]:
@@ -1719,8 +1730,11 @@ def main():
             return
         probing.add(name)
         if not busy_since[0]:
-            status.set("이 계정으로 쓸 수 있는 %s 모델을 확인하는 중… (1~2분, 그동안 다른 일을 해도 됩니다)" % name)
-        threading.Thread(target=lambda: events.put(("models", None, (name, who, probe_models(name)))), daemon=True).start()
+            status.set("이 계정으로 쓸 수 있는 %s 모델을 확인하는 중… (몇 분 걸립니다. 그동안 다른 일을 해도 됩니다)" % name)
+        def run():
+            why = {}
+            events.put(("models", None, (name, who, probe_models(name, why=why), why)))
+        threading.Thread(target=run, daemon=True).start()
 
     def check_connection(*_):
         name = provider.get()
@@ -1881,9 +1895,18 @@ def main():
             return ("지금 로그인한 계정%s으로 쓸 수 있는 모델만 보여 줍니다." % ((" (" + who + ")") if who else "") if ok
                     else "이 계정으로 쓸 수 있는 모델을 아직 확인하지 못해 전체 목록을 보여 줍니다.")
 
+        def reasons(name):
+            why = ((settings.get("models") or {}).get(name) or {}).get("why") or {}
+            table = CLAUDE_MODELS if name == "Claude" else GPT_MODELS
+            if not why:
+                messagebox.showinfo(APP, "안 되는 모델이 없거나 아직 확인하지 않았습니다.", parent=d)
+                return
+            messagebox.showinfo(APP, "이 계정에서 안 된 모델과, 연결 도구가 남긴 말입니다.\n(이 화면을 캡처해 보내 주시면 원인을 찾는 데 도움이 됩니다)\n\n" + "\n\n".join(
+                "■ %s\n%s" % (next((k for k, v in table.items() if v == m), m).split(" (")[0], t) for m, t in why.items()), parent=d)
+
         def recheck(name):
             learn_models(name, ((settings.get("models") or {}).get(name) or {}).get("who") or "", True)
-            messagebox.showinfo(APP, "모델을 다시 확인하고 있습니다. 1~2분 뒤 설정을 다시 열면 바뀐 목록이 나옵니다.", parent=d)
+            messagebox.showinfo(APP, "모델을 다시 확인하고 있습니다. 몇 분 뒤 설정을 다시 열면 바뀐 목록이 나옵니다.", parent=d)
         if provider.get() == "ChatGPT":
             ttk.Label(d, text="ChatGPT 모델").grid(row=4, column=0, sticky="w")
             ttk.Combobox(d, textvariable=gpt, values=[k for k, v in GPT_MODELS.items() if not v or not known("ChatGPT") or v in known("ChatGPT")],
@@ -1891,7 +1914,10 @@ def main():
             gpt.trace_add("write", show)
             ttk.Label(d, text=model_note("ChatGPT") + "\nAstra는 결과가 가장 좋지만 시간이 더 걸립니다.",
                       style="Small.TLabel", justify="left").grid(row=5, column=0, columnspan=2, sticky="w", pady=(0, 8))
-            ttk.Button(d, text="모델 다시 확인", command=lambda: recheck("ChatGPT")).grid(row=6, column=0, sticky="w")
+            fr = ttk.Frame(d)
+            fr.grid(row=6, column=0, sticky="w")
+            ttk.Button(fr, text="모델 다시 확인", command=lambda: recheck("ChatGPT")).pack(side="left")
+            ttk.Button(fr, text="안 되는 이유 보기", command=lambda: reasons("ChatGPT")).pack(side="left", padx=6)
         if provider.get() == "Claude":
             ttk.Label(d, text="Claude 모델").grid(row=4, column=0, sticky="w")
             ttk.Combobox(d, textvariable=cla, values=[k for k, v in CLAUDE_MODELS.items() if not v or not known("Claude") or v in known("Claude")],
@@ -1899,7 +1925,10 @@ def main():
             ttk.Label(d, text=model_note("Claude") + "\n‘자동’은 빠르기에 맞춰 고르고, 계정에 없는 모델은 가장 가까운 모델로 바꿔 씁니다.\n"
                               "모델을 직접 고르면 활동안과 수업 제작에 모두 그 모델을 씁니다.",
                       style="Small.TLabel", justify="left").grid(row=5, column=0, columnspan=2, sticky="w", pady=(0, 8))
-            ttk.Button(d, text="모델 다시 확인", command=lambda: recheck("Claude")).grid(row=6, column=0, sticky="w")
+            fr = ttk.Frame(d)
+            fr.grid(row=6, column=0, sticky="w")
+            ttk.Button(fr, text="모델 다시 확인", command=lambda: recheck("Claude")).pack(side="left")
+            ttk.Button(fr, text="안 되는 이유 보기", command=lambda: reasons("Claude")).pack(side="left", padx=6)
         if provider.get() == "Gemini":
             ttk.Label(d, text="Gemini 모델").grid(row=4, column=0, sticky="w")
             gem_box = ttk.Combobox(d, textvariable=gem, values=[AUTO] + list(gemini_cache), state="readonly", width=30)

@@ -1,12 +1,12 @@
 {
- "version": "2026.12.11.7",
+ "version": "2026.12.11.8",
  "exe": 2,
  "min_exe": 2,
- "notes": "정답 검사 강화(겹치는 정답 id 차단), 자료의 인물·활동지를 빠짐없이 다루라는 지시 추가, 제작 단계에 보내는 그림 8장에서 16장, 완성 안내에 실제 사용한 모델 표시",
+ "notes": "모델 확인을 하나씩 차례로 하고 실패하면 한 번 더 확인, 설정에 '안 되는 이유 보기' 추가",
  "files": {
   "studio.py": {
-   "sha256": "cc91d80fb6d2efa5a8068fa96e8a630cb1985e4a00747573c9a54b57591e1df2",
-   "size": 146317
+   "sha256": "f5a44c8cbbbb97cecd81ffd077c4d50a2da119b63ff65be699d878eced40134b",
+   "size": 148005
   },
   "lesson_core.py": {
    "sha256": "c54b8804ae1f23e4c3d12b17020b0500100546859e7b8d2605deca4ae01b961a",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "b57382f75f8ae2220c7d04535d4840829ea837ebef6cc936f19e5a72a63ab1a9",
+   "sha256": "6bfa6809c6d2dfd62b1c6fa47162b4a40a7f29d49126668d8656f73e1348c0c8",
    "size": 37
   }
  }
