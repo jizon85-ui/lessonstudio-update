@@ -45,7 +45,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
 MAX_IMAGES, MAX_BYTES, MAX_TEXT = 80, 150 * 1024 * 1024, 60000
 SEND_BUDGET = 7 * 1024 * 1024       # claude -p 표준 입력 한도(10MB)보다 넉넉히 작게
-BUILD_IMAGES = 8                    # 수업 제작 단계에 보내는 그림 수 상한
+BUILD_IMAGES = 16                   # 수업 제작 단계에 보내는 그림 수 상한
 
 SPEEDS = {
     "빠르게 (권장)": {"plan": ("haiku", "low"), "build": ("sonnet", "low")},
@@ -154,7 +154,7 @@ def usable_model(settings, provider, want):
         return want
     if provider == "Claude":
         return next((m for m in CLAUDE_NEAR.get(want, ()) if m in known), known[0])
-    return ""
+    return want     # ChatGPT는 교사가 고른 모델을 그대로 쓴다(몰래 낮은 모델로 바꾸지 않는다)
 
 
 def probe_models(provider, limit=120):
@@ -1752,15 +1752,20 @@ def main():
             titles = re.findall(r'"title"\s*:\s*"([^"]{1,30})"', tail)
             events.put(("detail", None, "쓰는 중 · %d자%s" % (chars, (" · " + titles[-1]) if titles else "")))
 
+    used_models = {}
+
     def ask(stage, text, images):
         model, effort = stage_model(settings, "plan" if stage in ("plan", "fix") else "build")
         limit = max(3, int(settings.get("timeout_min") or 15)) * 60
         func = {"Claude": ask_claude, "ChatGPT": ask_codex, "Gemini": ask_gemini}[provider.get()]
         system = resource("teaching.txt").read_text(encoding="utf-8-sig")
         if provider.get() == "ChatGPT":
-            model = usable_model(settings, "ChatGPT", settings.get("gpt_model") or "")
+            model = settings.get("gpt_model") or ""
         if provider.get() == "Claude":
-            model = usable_model(settings, "Claude", settings.get("claude_model") or model)
+            asked = settings.get("claude_model") or model
+            model = usable_model(settings, "Claude", asked)
+            if model != asked:
+                log("이 계정에는 Claude %s 모델이 없어 %s 모델로 만듭니다." % (asked.capitalize(), model.capitalize()))
         if provider.get() == "Gemini":
             if not gemini_cache:
                 gemini_cache[:] = gemini_models()
@@ -1768,6 +1773,8 @@ def main():
                 raise RuntimeError("Gemini 모델 목록을 읽지 못했어요. 계정 연결에서 Google 로그인을 완료한 뒤 다시 시도하세요.")
             chosen = settings.get("gemini_model") or ""
             model = chosen if chosen in gemini_cache else gemini_pick(gemini_cache, gemini_wants_pro(model, "build" if stage == "build" else "plan", settings["speed"]))
+        used_models["활동안" if stage in ("plan", "fix") else "수업 제작"] = "%s %s · 생각 깊이 %s" % (
+            provider.get(), model or "계정 기본 모델", EFFORT_KO.get(effort, effort))
         return func(system, text, images, model, effort, progress, cancel, limit, min(limit, 300))
 
     # --- 계정 연결
@@ -2568,6 +2575,8 @@ def main():
             html, guide, name = result
             total = sum(job.times.values())
             summary = "제작 시간 " + clock(total) + " (" + ", ".join("%s %s" % (k, clock(v)) for k, v in job.times.items()) + ")"
+            if used_models:
+                summary += "\n사용한 AI: " + " / ".join("%s = %s" % kv for kv in used_models.items())
             if job.report:
                 summary += "\n자동 처리: " + " / ".join(job.report[:6])
             last_button.state(["!disabled"])

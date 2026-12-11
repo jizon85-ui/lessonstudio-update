@@ -1,16 +1,16 @@
 {
- "version": "2026.12.11.6",
+ "version": "2026.12.11.7",
  "exe": 2,
  "min_exe": 2,
- "notes": "로그인한 계정으로 쓸 수 있는 모델을 자동으로 확인해 설정에 그 모델만 표시, Claude 모델 직접 선택 추가",
+ "notes": "정답 검사 강화(겹치는 정답 id 차단), 자료의 인물·활동지를 빠짐없이 다루라는 지시 추가, 제작 단계에 보내는 그림 8장에서 16장, 완성 안내에 실제 사용한 모델 표시",
  "files": {
   "studio.py": {
-   "sha256": "c308e8a34cddf4f2b6add9e7802cd9cfb1088719f794091ad393afa3ee85a9f5",
-   "size": 145687
+   "sha256": "cc91d80fb6d2efa5a8068fa96e8a630cb1985e4a00747573c9a54b57591e1df2",
+   "size": 146317
   },
   "lesson_core.py": {
-   "sha256": "93908cb4d1e6595f22318b313c7a449c420d6efefb3e175f68ab9eb417e40168",
-   "size": 69372
+   "sha256": "c54b8804ae1f23e4c3d12b17020b0500100546859e7b8d2605deca4ae01b961a",
+   "size": 70843
   },
   "updater.py": {
    "sha256": "dec561e9c5f15a7ec81ac2b8257a11dabd8d6ac7958e276fe46363a54a7379c2",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "18327d5ab1430bf3c5e49330a2d3a26c4e2018b7447c07fc7b7a1887dd51a74f",
+   "sha256": "b57382f75f8ae2220c7d04535d4840829ea837ebef6cc936f19e5a72a63ab1a9",
    "size": 37
   }
  }

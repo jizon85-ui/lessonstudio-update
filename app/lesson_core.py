@@ -105,6 +105,14 @@ def subject_rule(subject):
     return head + "과목은 교과서 자료를 보고 판단한다(국어면 듣기·읽기·쓰기·표현, 수학이면 문제 풀이(math), 과학이면 모의 실험(lab), 음악이면 악기 체험(instrument), 사회·실과·직업이면 절차와 상황 속 행동 등). 아래 과목별 안내 중 해당하는 것을 따른다.\n" + "\n".join("- %s: %s" % kv for kv in SUBJECTS.items())
 
 
+QUALITY_RULE = (
+    "[내용 정확성 — 제출 전에 스스로 확인] ① 자료가 여러 인물·사건·개념을 함께 다루면(예: 두 인물) 어느 하나만 다루지 않는다. 자료에 나온 핵심 대상을 "
+    "도입·전개·정리·퀴즈에 고루 넣는다. ② 넣어 준 활동지·학습지가 있으면 그 문항과 그림을 실제 단계로 옮긴다. ③ 분류(sort)의 bin, 붙이기(paste)의 piece, "
+    "연결(connect)의 짝, 보기의 correct는 자료 내용과 맞는지 하나씩 다시 확인한다. 편이 갈리는 내용(예: 우리 편과 상대 편)에서 인물을 반대편에 넣어도 "
+    "정답이 되는 일이 없게 한다. ④ 붙이기·분류의 조각 그림은 그 문항 내용과 직접 관계있는 자료 속 그림만 쓴다. 관계없는 그림을 조각으로 쓰지 않고, "
+    "붙일 자리도 그 조각이 실제로 있어야 할 곳이어야 한다. ⑤ custom 활동도 틀린 답을 정답으로 받아들이지 않게 정답을 데이터로 두고 비교한다."
+)
+
 VARIETY_RULE = (
     "[활동 다양성 · 반드시 지킨다] 교사가 활동을 따로 고르지 않아도 풍부하게 설계한다. "
     "① 전개 활동의 engine은 네 종류 이상을 쓰고 같은 engine은 두 번까지만 쓴다(과목 안내에서 중심으로 삼으라고 한 engine은 더 써도 된다). 전부 '설명을 읽고 카드 하나 고르기(pick)'로 끝나면 실패다. "
@@ -253,6 +261,7 @@ def plan_prompt(grade, request, profiles, history, preferences, notes, image_lab
     parts.append(student_rule(profiles, n, writing))
     if not worksheet:
         parts.append(VARIETY_RULE)
+        parts.append(QUALITY_RULE)
     parts.append(plan_format(n, bool(profiles)))
     if must or worksheet:
         parts.append("다시 확인: 맨 위의 최우선 지시를 모두 반영했는지 점검하고, must 항목에 반영한 위치를 적는다.")
@@ -281,6 +290,7 @@ def build_prompt(grade, request, profiles, preferences, notes, plan, feedback, i
     parts.append(student_rule(profiles, n, writing))
     if not worksheet:
         parts.append(VARIETY_RULE)
+        parts.append(QUALITY_RULE)
     parts.append(schema_guide(n))
     parts.append("마지막 점검: 전개 단계가 %d개이고 활동안과 같은 순서인지, 단계마다 학생이 하는 일이 서로 다른지, "
                  "교과서 원본 그림을 잘라 중심 자료로 썼는지, custom 단계마다 CUSTOM_JS 구획이 있는지 확인한 뒤 출력한다." % n)
@@ -645,6 +655,8 @@ class Checker:
                 self.ref(b)
                 bins.append(b)
         ids = {b["id"] for b in bins}
+        if len(ids) < len(bins):
+            errs.append("통(bins)의 id가 서로 겹침. 통마다 다른 id를 쓴다(겹치면 틀린 통도 정답이 된다)")
         items = []
         for it in self.items(s.get("items")):
             it["bin"] = _text(it.get("bin"))
@@ -723,6 +735,8 @@ class Checker:
             if p["id"]:
                 pieces.append(p)
         ids = {p["id"] for p in pieces}
+        if len(ids) < len(pieces):
+            errs.append("조각(pieces)의 id가 서로 겹침. 조각마다 다른 id를 쓴다(겹치면 틀린 조각도 정답이 된다)")
         slots = [t for t in self._boxes(s.get("slots"), "piece") if _text(t.get("piece")) in ids]
         for t in slots:
             t["piece"] = _text(t["piece"])
