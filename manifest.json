@@ -1,12 +1,12 @@
 {
- "version": "2026.12.11.8",
+ "version": "2026.12.11.9",
  "exe": 2,
  "min_exe": 2,
- "notes": "모델 확인을 하나씩 차례로 하고 실패하면 한 번 더 확인, 설정에 '안 되는 이유 보기' 추가",
+ "notes": "ChatGPT: 연결 도구가 받아 둔 계정별 실제 모델 목록을 읽어 확인 후보로 사용",
  "files": {
   "studio.py": {
-   "sha256": "f5a44c8cbbbb97cecd81ffd077c4d50a2da119b63ff65be699d878eced40134b",
-   "size": 148005
+   "sha256": "f3772863c37601fe95c80f1547b11bcd2febf80252de52130382db2dcfb8bd0f",
+   "size": 150612
   },
   "lesson_core.py": {
    "sha256": "c54b8804ae1f23e4c3d12b17020b0500100546859e7b8d2605deca4ae01b961a",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "6bfa6809c6d2dfd62b1c6fa47162b4a40a7f29d49126668d8656f73e1348c0c8",
+   "sha256": "e16c80d8454d0ebb10681d38101b1c5382d4255be5ecf542042d61ff0bac220b",
    "size": 37
   }
  }

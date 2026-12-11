@@ -160,14 +160,64 @@ def usable_model(settings, provider, want):
 LAST_FAIL = {"text": ""}
 
 
+def codex_catalog():
+    """Codex가 이 계정용으로 받아 둔 모델 목록(있으면). {모델 id: 보이는 이름}. 파일 모양이 달라도 견디게 느슨하게 읽는다."""
+    home = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")
+    out = {}
+
+    def walk(node):
+        if isinstance(node, dict):
+            slug = node.get("slug") or node.get("model_slug")
+            if isinstance(slug, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{2,60}", slug):
+                hidden = str(node.get("visibility", "")).lower() in ("hide", "hidden", "none")
+                if not hidden and slug not in out:
+                    name = node.get("display_name") or node.get("title") or slug
+                    out[slug] = str(name)[:40]
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+    for name in ("models_cache.json", "models.json"):
+        try:
+            walk(json.loads((home / name).read_text(encoding="utf-8", errors="replace")))
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def learn_gpt_names(table):
+    """계정 목록에서 알게 된 모델을 고를 수 있게 표에 더한다."""
+    for slug, name in (table or {}).items():
+        if slug and slug not in GPT_MODELS.values():
+            label = name if name and name not in GPT_MODELS else slug
+            GPT_MODELS[label] = slug
+
+
 def probe_models(provider, limit=150, why=None):
     """후보 모델마다 아주 짧은 질문을 보내 이 계정으로 쓸 수 있는지 알아본다. 쓸 수 있는 모델 id 목록.
 
     한 번에 하나씩 묻고(여러 개를 동시에 물으면 계정 제한에 걸려 되는 모델도 실패할 수 있다), 실패하면 한 번 더 해 본다.
     why(dict)를 주면 안 된 모델의 이유(도구가 남긴 말)를 담는다."""
     func = ask_claude if provider == "Claude" else ask_codex
+    if provider == "ChatGPT":
+        learn_gpt_names(codex_catalog())
     names = [m for m in (CLAUDE_MODELS if provider == "Claude" else GPT_MODELS).values() if m]
-    ok = []
+    ok, tried = [], set()
+    while True:
+        todo = [m for m in names if m not in tried][:12 - len(tried)]
+        if not todo:
+            break
+        tried.update(todo)
+        _probe_some(func, todo, ok, why, limit)
+        if provider != "ChatGPT":
+            break
+        learn_gpt_names(codex_catalog())       # 첫 실행 뒤에야 계정 목록 파일이 생길 수 있다
+        names = [m for m in GPT_MODELS.values() if m]
+    return ok
+
+
+def _probe_some(func, names, ok, why, limit):
     for model in names:
         reason = ""
         for attempt in range(2):
@@ -183,7 +233,6 @@ def probe_models(provider, limit=150, why=None):
             time.sleep(2)
         if reason and why is not None:
             why[model] = reason
-    return ok
 
 
 def gpt_label(model_id):
@@ -1571,6 +1620,7 @@ def main():
     from tkinter import filedialog, messagebox, ttk
 
     settings = load_settings()
+    learn_gpt_names(((settings.get("models") or {}).get("ChatGPT") or {}).get("labels"))
     if sys.platform == "win32":
         try:  # 고해상도 화면에서 글자가 흐려지지 않게 한다
             import ctypes
@@ -1694,6 +1744,8 @@ def main():
                     probing.discard(name)
                     if found:
                         settings.setdefault("models", {})[name] = {"who": who, "list": found, "why": why}
+                        if name == "ChatGPT":
+                            settings["models"][name]["labels"] = {v: k for k, v in GPT_MODELS.items() if v in found}
                         save_settings(settings)
                         labels = [k.split(" (")[0] for k, v in (CLAUDE_MODELS if name == "Claude" else GPT_MODELS).items() if v in found]
                         if not busy_since[0]:
@@ -1898,10 +1950,14 @@ def main():
         def reasons(name):
             why = ((settings.get("models") or {}).get(name) or {}).get("why") or {}
             table = CLAUDE_MODELS if name == "Claude" else GPT_MODELS
+            head = ""
+            if name == "ChatGPT":
+                cat = codex_catalog()
+                head = ("연결 도구가 받아 둔 이 계정의 모델 목록(%d개): %s\n\n" % (len(cat), ", ".join(list(cat)[:14]))) if cat else "연결 도구가 받아 둔 계정 모델 목록 파일은 찾지 못했습니다.\n\n"
             if not why:
-                messagebox.showinfo(APP, "안 되는 모델이 없거나 아직 확인하지 않았습니다.", parent=d)
+                messagebox.showinfo(APP, head + "안 되는 모델이 없거나 아직 확인하지 않았습니다.", parent=d)
                 return
-            messagebox.showinfo(APP, "이 계정에서 안 된 모델과, 연결 도구가 남긴 말입니다.\n(이 화면을 캡처해 보내 주시면 원인을 찾는 데 도움이 됩니다)\n\n" + "\n\n".join(
+            messagebox.showinfo(APP, head + "이 계정에서 안 된 모델과, 연결 도구가 남긴 말입니다.\n(이 화면을 캡처해 보내 주시면 원인을 찾는 데 도움이 됩니다)\n\n" + "\n\n".join(
                 "■ %s\n%s" % (next((k for k, v in table.items() if v == m), m).split(" (")[0], t) for m, t in why.items()), parent=d)
 
         def recheck(name):
