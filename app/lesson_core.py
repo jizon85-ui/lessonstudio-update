@@ -1092,6 +1092,32 @@ def teacher_guide(lesson):
     return "\n".join(lines)
 
 
+def period_list(text):
+    """차시 칸의 '5-7', '5~7', '5,6,7'을 [5, 6, 7]로. 여러 차시가 아니면 빈 목록."""
+    t = re.sub(r"\s|차시", "", _text(text))
+    m = re.fullmatch(r"(\d{1,3})[-~](\d{1,3})", t)
+    if m:
+        a, b = int(m.group(1)), int(m.group(2))
+        return list(range(a, b + 1)) if 1 <= b - a <= 7 else []
+    if re.fullmatch(r"\d{1,3}(,\d{1,3}){1,7}", t):
+        out = []
+        for x in t.split(","):
+            if int(x) not in out:
+                out.append(int(x))
+        return out if len(out) > 1 else []
+    return []
+
+
+def period_rule(periods, k):
+    """여러 차시 자료에서 k번째 차시만 만들게 하는 지시."""
+    p = periods[k]
+    return ("[여러 차시 자료] 넣은 자료는 %s차시 전체 분량이다. 이번에는 그 가운데 %d차시 수업 하나만 만든다. 자료에서 %d차시에 해당하는 부분"
+            "(차시 표시, 학습 목표, 쪽수, 슬라이드 묶음)을 찾아 그 내용과 그림만 쓰고, 다른 차시의 내용·그림은 쓰지 않는다. "
+            "자료에 차시 구분이 없으면 전체를 차례대로 %d부분으로 나눈 것 중 %d번째 부분을 이 차시로 삼는다. "
+            "수업 제목과 목표는 %d차시의 것으로 쓴다."
+            % (", ".join(str(x) for x in periods), p, p, len(periods), k + 1, p))
+
+
 def lesson_filename(subject, unit, period, content):
     """'과학_7단원_3차시(내용)' 꼴의 파일 이름(확장자 없음). 비어 있는 부분은 뺀다."""
     def clean(v, limit):

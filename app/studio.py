@@ -2058,7 +2058,13 @@ def main():
     name_hint = tk.StringVar()
 
     def show_name(*_):
-        name_hint.set("파일 이름: " + core.lesson_filename(subject.get(), unit.get(), period.get(), request.get() or "내용") + ".html")
+        many = core.period_list(period.get())
+        if many:
+            name_hint.set("여러 차시: %s차시를 따로 %d개 파일로 한 번에 만들 수 있어요(자료를 넣고 만들기를 누르면 물어봅니다)."
+                          % (", ".join(map(str, many)), len(many)))
+        else:
+            name_hint.set("파일 이름: " + core.lesson_filename(subject.get(), unit.get(), period.get(), request.get() or "내용")
+                          + ".html   · 차시에 5-7처럼 적으면 여러 차시를 한 번에 만들어요")
     ttk.Label(row, text="주제·내용 (선택)", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=(8, 0))
     request = tk.StringVar()
     ttk.Entry(row, textvariable=request).grid(row=2, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
@@ -2452,6 +2458,83 @@ def main():
                  "level": 1 if {"보기 두 개부터", "큰 버튼·두 번 터치"} & set(chosen_supports) else 0}
         folder = tempfile.mkdtemp(prefix="lessonstudio-")
         holder = {}
+
+        # 차시 칸에 '5-7'처럼 여러 차시를 적으면 차시마다 따로 수업 파일을 만들 수 있다
+        periods = core.period_list(want_period)
+        if periods and files:
+            answer = messagebox.askyesnocancel(APP, "차시 칸에 %s차시를 적으셨어요.\n\n[예] 차시마다 따로 수업 파일 %d개를 한 번에 만들기\n"
+                                               "      (활동안 확인 없이 이어서 만들고, 고른 폴더에 저장합니다)\n"
+                                               "[아니요] 묶어서 수업 파일 하나로 만들기"
+                                               % (", ".join(map(str, periods)), len(periods)))
+            if answer is None:
+                return
+            if answer:
+                start_dir = settings.get("save_dir") or ""
+                out_dir = filedialog.askdirectory(title="수업 파일 %d개를 저장할 폴더" % len(periods),
+                                                  **({"initialdir": start_dir} if start_dir and os.path.isdir(start_dir) else {}))
+                if not out_dir:
+                    return
+                settings["save_dir"] = out_dir
+                save_settings(settings)
+                unit_label = want_unit and (want_unit + ("단원" if want_unit.isdigit() else ""))
+                topic = request.get().strip()
+                prefs = mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles)
+
+                def work_many():
+                    notes, pictures = read_sources(files, folder)
+                    for line in SOURCE_NOTES:
+                        log(line)
+                    made, failed, total = [], [], time.time()
+                    for k, p in enumerate(periods):
+                        if cancel.is_set():
+                            raise Cancelled()
+                        log("── %d차시 (%d/%d) 시작" % (p, k + 1, len(periods)))
+                        head = " ".join(x for x in (unit_label, "%d차시" % p) if x)
+                        ask_text = "[%s] %s\n%s" % (head, topic, core.period_rule(periods, k))
+                        job = Job(ask, grade.get(), mask_names(ask_text, profiles), profiles_for_ai(profiles), prefs, notes, pictures, flags, log,
+                                  mask_names(must_text, profiles), worksheet.get(), want_writing, want_subject, want_video)
+                        try:
+                            plan = job.plan(load_history())
+                            lesson, js, css = job.build(plan, "")
+                            html = job.html(lesson, js, css)
+                            guide = unmask_names(core.teacher_guide(lesson), load_profiles()) if job.profiles else ""
+                            name = core.lesson_filename(want_subject, want_unit, str(p), lesson.get("title") or topic)
+                            path = Path(out_dir) / (name + ".html")
+                            n = 2
+                            while path.exists():
+                                path = Path(out_dir) / ("%s (%d).html" % (name, n))
+                                n += 1
+                            path.write_text(html, encoding="utf-8")
+                            if guide:
+                                path.with_name(path.stem + "_교사용 안내.txt").write_text(
+                                    "활동별 맞춤 학생 (교사용 · 학생 화면에는 나오지 않습니다)\n"
+                                    "맞지 않는 학생은 '다음'으로 넘기거나 위쪽 '도움' 단계를 바꿔 주세요.\n\n" + guide + "\n", encoding="utf-8")
+                            keep_last(html, guide, name)
+                            save_history(plan)
+                            log_timing(provider.get(), settings["speed"], job.times, len(job.pictures), len(job.chosen(plan)))
+                            made.append(path)
+                            log("── %d차시 완성: %s" % (p, path.name))
+                        except Cancelled:
+                            raise
+                        except Exception as exc:
+                            failed.append("%d차시: %s" % (p, str(exc) or "만들지 못했습니다."))
+                            log("── %d차시 실패: %s" % (p, exc))
+                    return made, failed, time.time() - total
+
+                def done_many(result):
+                    made, failed, spent = result
+                    last_button.state(["!disabled"] if made else [])
+                    text = "수업 파일 %d개를 만들었습니다. (걸린 시간 %s)\n\n%s" % (len(made), clock(spent), "\n".join("· " + m.name for m in made))
+                    if failed:
+                        text += "\n\n만들지 못한 차시:\n" + "\n".join("· " + f for f in failed) + "\n차시 칸에 그 차시만 적어 다시 만들어 주세요."
+                    status.set("여러 차시 만들기 완료 · %d개 저장" % len(made))
+                    notify("여러 차시 수업이 완성됐어요", "%d개를 저장했습니다." % len(made))
+                    if made and messagebox.askyesno(APP, text + "\n\n저장한 폴더를 열까요?"):
+                        webbrowser.open(Path(out_dir).as_uri())
+                    elif not made:
+                        messagebox.showinfo(APP, text)
+                busy(work_many, done_many, "%d개 차시를 차례로 만드는 중… (한 차시씩 이어서 만듭니다)" % len(periods))
+                return
 
         def work():
             notes, pictures = read_sources(files, folder)

@@ -1,16 +1,16 @@
 {
- "version": "2026.12.11.3",
+ "version": "2026.12.11.4",
  "exe": 2,
  "min_exe": 2,
- "notes": "PPT는 슬라이드 한 장을 그림 한 장으로 넣음(PowerPoint 필요), 그림 제한 40장에서 80장으로",
+ "notes": "여러 차시 한 번에 만들기: 차시 칸에 5-7처럼 적으면 차시마다 따로 수업 파일을 만들어 고른 폴더에 저장",
  "files": {
   "studio.py": {
-   "sha256": "f54e364553be5480135c5feb996c8a46fbdb9c590f16bd6dec144bbdd4cc6fef",
-   "size": 130273
+   "sha256": "59f593d346ab6e6f8d2cd926d750a2b8f4625c0253ee60e6bd2a4f30239ccb26",
+   "size": 136237
   },
   "lesson_core.py": {
-   "sha256": "1d3b3d735aaaa20f6aec0fa1099bcf5cc4b7604a5719cfdf04e56f4bdc5338de",
-   "size": 68006
+   "sha256": "93908cb4d1e6595f22318b313c7a449c420d6efefb3e175f68ab9eb417e40168",
+   "size": 69372
   },
   "updater.py": {
    "sha256": "dec561e9c5f15a7ec81ac2b8257a11dabd8d6ac7958e276fe46363a54a7379c2",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "d2d0c6904cb529d7e49555b9171edb117da0cf7268b3075f119aee88406d535e",
+   "sha256": "2574d006f7a886fd3a8c680719d1d57178f628d42d06e35fe7b4a0ae88833f77",
    "size": 37
   }
  }
