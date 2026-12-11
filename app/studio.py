@@ -866,6 +866,52 @@ def claude_logged_in(cli):
     return bool(re.search(r'"loggedIn"\s*:\s*true', result.stdout or ""))
 
 
+def claude_account(cli):
+    """연결된 Claude 계정을 한 줄로(이메일·조직). 이 PC 화면에만 보여 준다."""
+    try:
+        data = json.loads(run_quiet(cli + ["auth", "status"], env=claude_env(), timeout=40).stdout or "{}")
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return ""
+    if not isinstance(data, dict) or not data.get("loggedIn"):
+        return ""
+    return " · ".join(str(data[k]) for k in ("email", "orgName") if data.get(k))[:60]
+
+
+def logout_account(name):
+    """선택한 AI 계정에서 로그아웃한다. 아직 연결돼 있으면 False."""
+    if name == "Claude":
+        cli = find_claude()
+        if cli:
+            try:
+                run_quiet(cli + ["auth", "logout"], env=claude_env(), timeout=60)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        for leftover in (".credentials.json",):     # 수업공방 전용 폴더라 지워도 다른 프로그램에 영향이 없다
+            try:
+                (ROOT / "claude-account" / leftover).unlink()
+            except OSError:
+                pass
+        return not (cli and claude_logged_in(cli))
+    if name == "ChatGPT":
+        cli = find_codex()
+        if not cli:
+            return True
+        try:
+            run_quiet(cli + ["logout"], env=codex_env(), timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        return not codex_logged_in(cli)
+    cli = find_agy()
+    if not cli:
+        return True
+    for args in (["logout"], ["auth", "logout"]):
+        try:
+            run_quiet(list(cli) + args, env=agy_env(), timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return not gemini_models(cli)
+
+
 def install_claude():
     args = ["winget", "install", "--id", "Anthropic.ClaudeCode", "--exact", "--source", "winget",
             "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"]
@@ -1588,7 +1634,11 @@ def main():
                     detail.set(value)
                 elif kind == "conn":
                     if value[0] == provider.get():
-                        connected.set("● 연결됨" if value[1] else "○ 계정 연결 필요")
+                        connected.set(("● 연결됨" + (" · " + value[2] if len(value) > 2 and value[2] else "")) if value[1] else "○ 계정 연결 필요")
+                        try:
+                            logout_button.state(["!disabled"] if value[1] else ["disabled"])
+                        except NameError:
+                            pass
                         conn_label.configure(style="On.TLabel" if value[1] else "Off.TLabel")
                 elif kind == "update":
                     if value.get("ready"):
@@ -1626,9 +1676,10 @@ def main():
                     ok = bool(models)
                 else:
                     ok = bool(tool) and (claude_logged_in(tool) if name == "Claude" else codex_logged_in(tool))
+                who = claude_account(tool) if ok and name == "Claude" else ""
             except Exception:
-                ok = False
-            events.put(("conn", None, (name, ok)))
+                ok, who = False, ""
+            events.put(("conn", None, (name, ok, who)))
         threading.Thread(target=run, daemon=True).start()
 
     def progress(kind, tail, chars):
@@ -1789,6 +1840,29 @@ def main():
         adapt(d, 1)
 
     button(top, "설정", speed_dialog).pack(side="right")
+    def logout():
+        name = provider.get()
+        if not messagebox.askyesno(APP, "%s 계정에서 로그아웃할까요?\n\n로그아웃한 뒤 ‘계정 연결’을 누르면 다른 계정으로 로그인할 수 있습니다.\n"
+                                   "만든 수업 파일과 학생 설정은 지워지지 않습니다." % name
+                                   + ("\n\n※ ChatGPT는 이 PC의 Codex 프로그램 로그인도 함께 풀립니다." if name == "ChatGPT" else "")):
+            return
+
+        def done(ok):
+            check_connection()
+            if not ok:
+                status.set("로그아웃하지 못했습니다.")
+                messagebox.showinfo(APP, "로그아웃이 되지 않았습니다." + ("\n‘계정 연결’로 열리는 창 안에서 /logout 을 입력해 보세요." if name == "Gemini" else ""))
+                return
+            status.set("%s 계정에서 로그아웃했습니다." % name)
+            if messagebox.askyesno(APP, "로그아웃했습니다. 지금 다른 계정으로 로그인할까요?\n\n"
+                                   "※ 로그인 창은 인터넷 브라우저로 열립니다. 브라우저에 예전 계정이 로그인돼 있으면 그 계정으로 다시 연결되니,\n"
+                                   "   먼저 브라우저에서 %s 사이트를 로그아웃하거나, 로그인 화면에서 다른 계정을 골라 주세요."
+                                   % {"Claude": "claude.ai", "ChatGPT": "chatgpt.com", "Gemini": "Google"}[name]):
+                login()
+        busy(lambda: logout_account(name), done, "로그아웃하는 중…")
+
+    logout_button = button(top, "로그아웃", logout)
+    logout_button.pack(side="right")
     button(top, "계정 연결", login).pack(side="right", padx=8)
     conn_label = ttk.Label(top, textvariable=connected, style="On.TLabel")
     conn_label.pack(side="right", padx=(4, 6))

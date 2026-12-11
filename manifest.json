@@ -1,12 +1,12 @@
 {
- "version": "2026.12.11.4",
+ "version": "2026.12.11.5",
  "exe": 2,
  "min_exe": 2,
- "notes": "여러 차시 한 번에 만들기: 차시 칸에 5-7처럼 적으면 차시마다 따로 수업 파일을 만들어 고른 폴더에 저장",
+ "notes": "로그아웃 단추 추가: 다른 계정으로 바꿔 로그인 가능, 연결된 Claude 계정 표시",
  "files": {
   "studio.py": {
-   "sha256": "59f593d346ab6e6f8d2cd926d750a2b8f4625c0253ee60e6bd2a4f30239ccb26",
-   "size": 136237
+   "sha256": "ca45ff0af0ce89d61eaaab861294cd00e32a596c798d9457afcc83a9a4a8a1b1",
+   "size": 140091
   },
   "lesson_core.py": {
    "sha256": "93908cb4d1e6595f22318b313c7a449c420d6efefb3e175f68ab9eb417e40168",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "2574d006f7a886fd3a8c680719d1d57178f628d42d06e35fe7b4a0ae88833f77",
+   "sha256": "cfc7f5919db38ebccddfc39f3a6a609d7931f430a556d403c5ff6007d06b800b",
    "size": 37
   }
  }
