@@ -118,7 +118,8 @@ button:focus-visible{outline:5px solid #e0902a;outline-offset:2px}
 .legend{font-size:.75em;font-weight:800}.lgi{display:inline-flex;align-items:center;gap:.3em;background:#fff;border:2px solid #c5d6c8;border-radius:12px;padding:.1em .5em}
 .chip{display:inline-block;width:1em;height:1em;border-radius:50%;border:2px solid #555}
 .colorbox .tools button{font-size:.8em}
-@media (orientation:landscape){.colorbox{flex-direction:row;align-items:center;justify-content:center}.colorbox .scene{width:min(58%,calc(var(--sh,52vh)*var(--r,1.333)*var(--k,1)))}.cside{flex:1 1 0}}
+.colorbox{justify-content:center;width:100%}.colorbox.crow{flex-direction:row}.colorbox.crow .cside{flex:1 1 0}.colorbox.ccol .cside{width:100%}
+.cprompt{display:none;margin:0;font-weight:700;font-size:1.05em;text-align:center}.cttl{display:none;margin:0;font-size:1.15em;font-weight:800;color:#245741;text-align:center}#stage.cmode .cprompt,#stage.cmode .cttl{display:block}#stage.cmode #prompt,#stage.cmode #ttl{display:none}
 /* 따라쓰기 */
 .pad{position:relative;width:min(100%,calc(46vh*var(--r,2.4)*var(--k,1)));aspect-ratio:var(--r,2.4);margin:0 auto;background:#fff;border:4px solid #245741;border-radius:18px;overflow:hidden;flex:none}
 .pad .guide{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;--ah:100%;--ak:1}
@@ -554,8 +555,25 @@ E.color=function(s,w,api){
  var box=el("div","colorbox"),side=el("div","cside");
  if(level<3&&T.some(function(t){return t.color;})){var lg=el("div","row legend");T.forEach(function(t){if(!t.color)return;var it=el("span","lgi"),ch=el("i","chip");
    ch.style.background=(cols.filter(function(c){return c.name===t.color;})[0]||{}).hex||"#ccc";it.appendChild(ch);it.appendChild(el("span","",(t.label||"")+" · "+t.color));lg.appendChild(it);});side.appendChild(lg);}
+ var cp=el("p","cprompt",$("prompt").textContent||s.prompt||"");side.insertBefore(cp,side.firstChild);side.insertBefore(el("div","cttl",$("ttl").textContent||""),cp);
  side.appendChild(pal);side.appendChild(tools);box.appendChild(sc);box.appendChild(side);w.appendChild(box);
- sc.style.setProperty("--sh","52vh");
+ /* 그림을 남는 자리에 맞춰 가장 크게: 옆으로 나란히 놓기와 위아래로 놓기 가운데 그림이 더 커지는 쪽을 고른다 */
+ function fitScene(){
+  var st=$("stage"),wk=$("work"),r=ratio();if(!box.parentNode)return;
+  function mode(row){box.classList.toggle("crow",row);box.classList.toggle("ccol",!row);st.classList.toggle("cmode",row);}
+  function room(){var o=st.scrollHeight-st.clientHeight;if(o>1)return box.offsetHeight-o;
+   var l=wk.lastElementChild,d=l?wk.getBoundingClientRect().bottom-l.getBoundingClientRect().bottom:0;return box.offsetHeight+Math.max(0,d)-2;}
+  sc.style.width="10px";mode(true);
+  var BW=box.clientWidth,gap=parseFloat(getComputedStyle(box).columnGap)||8,best=null;
+  [0.26,0.34,0.42,0.5].forEach(function(f){side.style.flex="0 0 "+Math.floor(BW*f)+"px";var R=room();
+   if(side.offsetHeight>R+1)return;var x=Math.min(BW-gap-Math.floor(BW*f),R*r);if(!best||x>best.w+1)best={w:x,row:true};});
+  side.style.flex="";mode(false);
+  var R2=room(),x2=Math.min(BW,(R2-10/r-side.offsetHeight-gap+10/r)*r);
+  if(!best||x2>best.w*1.02)best={w:x2,row:false};
+  var low=Math.min(BW*0.5,st.clientHeight*0.3*r);
+  mode(best.row);sc.style.width=Math.floor(Math.max(best.w,low,120))+"px";
+ }
+ fitHooks.push(fitScene);api.onCleanup(function(){var i=fitHooks.indexOf(fitScene);if(i>=0)fitHooks.splice(i,1);$("stage").classList.remove("cmode");});
 };
 
 E.review=function(s,w,api){
@@ -814,12 +832,13 @@ function runRounds(s,w){
 }
 /* 한 화면 맞춤: 내용이 화면보다 길면 글자·그림·칸을 함께 줄여 스크롤 없이 보이게 한다 */
 var fitJob=0,fitting=false,curK=1;
+var fitHooks=[];
 function fitNow(){
  fitJob=0;var st=$("stage"),root=document.documentElement;
- function over(k){root.style.setProperty("--k",String(k));return st.scrollHeight>st.clientHeight+1;}
+ function over(k){root.style.setProperty("--k",String(k));fitHooks.forEach(function(f){try{f();}catch(e){}});return st.scrollHeight>st.clientHeight+1;}
  var k=1;
  if(over(1)){var lo=0.42,hi=1;if(over(lo))k=lo;else{for(var i=0;i<7;i++){var mid=(lo+hi)/2;if(over(mid))hi=mid;else lo=mid;}k=lo;}}
- k=Math.round(k*1000)/1000;root.style.setProperty("--k",String(k));
+ k=Math.round(k*1000)/1000;over(k);
  if(k!==curK){curK=k;fitting=true;try{window.dispatchEvent(new Event("resize"));}catch(e){}fitting=false;}
 }
 function fitSoon(){if(!fitJob)fitJob=(window.requestAnimationFrame||setTimeout)(fitNow,30);}

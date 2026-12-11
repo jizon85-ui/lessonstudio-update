@@ -1,8 +1,8 @@
 {
- "version": "2026.12.11.13",
+ "version": "2026.12.11.14",
  "exe": 2,
  "min_exe": 2,
- "notes": "Gemini 로그인 안내에 로그인 방법(1번 Google OAuth)·색 고르기 단계 추가",
+ "notes": "색칠하기 그림을 화면 남는 자리에 맞춰 가장 크게 자동 조절",
  "files": {
   "studio.py": {
    "sha256": "c35cec3f051af00b11a5660b496f946bdaa8c43a48a3ef2546825c9a5e1ce07d",
@@ -17,8 +17,8 @@
    "size": 5201
   },
   "lesson_template.html": {
-   "sha256": "cb3b9287e1ce36faaa3941d45e6c9180cb9a95bbd64364fdf5d373beca6fb873",
-   "size": 69903
+   "sha256": "b338275ba8058c6fe938480d6085d167395d0c8d6bb156ed2c0dd63e1930d3c7",
+   "size": 71687
   },
   "example_lesson.json": {
    "sha256": "17546c100bbf8b4b58555a1f6d56de675456cc70593c06aa0696694fe3d78a36",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "67b95aa73d1d97ee8f607167446050f0ef17c7b0da790e640a84f519d19263ec",
+   "sha256": "d2967df8358f8cc289d6566f1f614f656d80d09cb82a3d7f7dd4264dcc17b47c",
    "size": 38
   }
  }
