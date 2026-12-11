@@ -201,14 +201,78 @@ def _xml_text(data):
     return "\n".join(x.strip() for x in lines if x.strip())
 
 
+SOURCE_NOTES = []      # 자료를 읽으며 자동으로 줄이거나 뺀 내용(교사에게 알림)
+
+
+def _compact(data, suffix):
+    """큰 그림은 받을 때 바로 줄인다(긴 쪽 2200px, 약 1.5MB 이하). 못 읽는 그림은 그대로 둔다."""
+    if Image is None or suffix == ".gif":
+        return data, suffix
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.load()
+    except Exception:
+        return data, suffix
+    if max(im.size) <= 2200 and len(data) <= 1_500_000:
+        return data, suffix
+    if max(im.size) > 2200:
+        im.thumbnail((2200, 2200))
+    out = io.BytesIO()
+    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+        im.save(out, "PNG", optimize=True)
+        if out.tell() <= 3_000_000:
+            return out.getvalue(), ".png"
+        white = Image.new("RGB", im.size, "white")
+        rgba = im.convert("RGBA")
+        white.paste(rgba, mask=rgba.split()[-1])
+        im, out = white, io.BytesIO()
+    im.convert("RGB").save(out, "JPEG", quality=85, optimize=True)
+    return out.getvalue(), ".jpg"
+
+
+def _pick_media(z, names, room):
+    """문서 안 그림 가운데 쓸 것만 고른다: 아이콘처럼 아주 작은 것과 똑같은 그림은 빼고, 자리가 모자라면 큰 그림부터."""
+    seen, cand, small = set(), [], 0
+    for n in names:
+        info = z.getinfo(n)
+        key = (info.CRC, info.file_size)
+        if key in seen:
+            continue
+        seen.add(key)
+        area = info.file_size
+        if Image is not None:
+            try:
+                with z.open(n) as f:
+                    w, h = Image.open(f).size
+                if min(w, h) < 120:
+                    small += 1
+                    continue
+                area = w * h
+            except Exception:
+                pass
+        elif info.file_size < 4000:
+            small += 1
+            continue
+        cand.append((area, n))
+    dropped = max(0, len(cand) - room)
+    if dropped:
+        cand = sorted(cand, reverse=True)[:room]
+    return {n for _, n in cand}, dropped
+
+
 def read_sources(files, folder):
     """파일들을 읽어 (본문 메모, 그림 목록)을 돌려준다. 그림: [{"n":번호,"label":설명,"path":Path}]"""
     folder = Path(folder)
     notes, pictures = [], []
 
+    SOURCE_NOTES.clear()
+
     def add(data, suffix, label):
-        if len(pictures) >= MAX_IMAGES or sum(p["path"].stat().st_size for p in pictures) + len(data) > MAX_BYTES:
-            raise ValueError("한 차시에 사용할 그림을 40장·60MB 이내로 줄여 주세요.")
+        data, suffix = _compact(data, suffix)
+        if len(pictures) >= MAX_IMAGES:
+            raise ValueError("그림이 %d장을 넘습니다. 이번 차시에 쓸 쪽이나 그림만 남겨 주세요." % MAX_IMAGES)
+        if sum(p["path"].stat().st_size for p in pictures) + len(data) > MAX_BYTES:
+            raise ValueError("그림 용량이 너무 큽니다. 이번 차시에 쓸 쪽이나 그림만 남겨 주세요.")
         n = len(pictures) + 1
         path = folder / ("image%03d%s" % (n, suffix))
         path.write_bytes(data)
@@ -232,7 +296,11 @@ def read_sources(files, folder):
                                         str(resource("pdfpages.ps1")), str(file), tmp], timeout=180)
                 pages = sorted(Path(tmp).glob("*.png"), key=lambda p: numkey(p.stem))
                 if result.returncode or not pages:
+                    if "Maximum 40 pages" in (result.stdout or "") + (result.stderr or ""):
+                        raise ValueError("%s: PDF가 40쪽을 넘습니다. 이번 차시에 쓸 쪽만 따로 저장해 넣어 주세요." % file.name)
                     raise ValueError("PDF를 열 수 없습니다: " + file.name)
+                if len(pages) > MAX_IMAGES - len(pictures):
+                    raise ValueError("%s: PDF가 %d쪽이라 너무 많습니다. 이번 차시에 쓸 쪽만 따로 저장해 넣어 주세요(그림은 모두 %d장까지)." % (file.name, len(pages), MAX_IMAGES))
                 for i, page in enumerate(pages, 1):
                     add(page.read_bytes(), ".png", "%s %d쪽" % (file.name, i))
         elif ext in (".pptx", ".docx", ".hwpx"):
@@ -240,6 +308,10 @@ def read_sources(files, folder):
             with zipfile.ZipFile(file) as z:
                 names = z.namelist()
                 media = [n for n in names if re.search(r"/media/|bindata/", n, re.I) and n.lower().endswith(IMAGE_EXT)]
+                keep, dropped = _pick_media(z, sorted(media, key=numkey), max(0, MAX_IMAGES - len(pictures)))
+                if dropped:
+                    SOURCE_NOTES.append("%s: 그림이 많아 큰 그림 %d장만 쓰고 작은 그림 %d장은 뺐습니다." % (file.name, len(keep), dropped))
+                media = [n for n in media if n in keep]
                 done = {}
                 for name in sorted((n for n in names if re.fullmatch(pattern, n)), key=numkey):
                     text = _xml_text(z.read(name))
@@ -253,7 +325,7 @@ def read_sources(files, folder):
                                 target = r.get("Target", "")
                                 if r.get("Type", "").endswith("/image") and target.lower().endswith(IMAGE_EXT):
                                     full = "ppt/" + target.replace("../", "")
-                                    if full in names:
+                                    if full in keep:
                                         if full not in done:
                                             done[full] = add(z.read(full), Path(full).suffix.lower(), "%s 슬라이드 %d" % (file.name, num))
                                         used.append(done[full])
@@ -2284,6 +2356,8 @@ def main():
 
         def work():
             notes, pictures = read_sources(files, folder)
+            for line in SOURCE_NOTES:
+                log(line)
             topic = request.get().strip()
             job = Job(ask, grade.get(), mask_names((("[%s] " % where) if where else "") + topic, profiles), profiles_for_ai(profiles),
                       mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles),

@@ -1,12 +1,12 @@
 {
- "version": "2026.12.10.9",
+ "version": "2026.12.11.1",
  "exe": 2,
  "min_exe": 2,
- "notes": "진짜 색칠하기 활동 추가: 색을 골라 손가락으로 칠하거나 칸을 눌러 채우기, 지우개·되돌리기",
+ "notes": "PPT·문서에 그림이 많아도 오류 없이 들어감: 큰 그림은 자동으로 줄이고, 40장을 넘으면 큰 그림부터 골라 씀",
  "files": {
   "studio.py": {
-   "sha256": "1a53d48cd37d71e8eb05132b631be12433e1688df7fabf522f03d7481d513e2c",
-   "size": 122227
+   "sha256": "54c68e90eabfbd47e562e2fda3f62ef651887a166d78865e72b932c426f1e2c8",
+   "size": 125488
   },
   "lesson_core.py": {
    "sha256": "1d3b3d735aaaa20f6aec0fa1099bcf5cc4b7604a5719cfdf04e56f4bdc5338de",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "2390fde55db02ffdffde9bacab81fa4c6b43b9473ad35ede7d2ddcbc422c2385",
+   "sha256": "fc6a2c136774d4d2c862949bfc05e15a92b83c13276a2d1d142d80e01fbd844c",
    "size": 37
   }
  }
