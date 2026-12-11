@@ -14,7 +14,7 @@ function Resolve-Operation($op,$type) {
 }
 $file=Resolve-Operation ([Windows.Storage.StorageFile]::GetFileFromPathAsync($InputPdf)) ([Windows.Storage.StorageFile])
 $pdf=Resolve-Operation ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
-if ($pdf.PageCount -gt 40) {throw 'Maximum 40 pages'}
+if ($pdf.PageCount -gt 80) {throw 'Maximum 80 pages'}
 for($i=0;$i -lt $pdf.PageCount;$i++) {
     $page=$pdf.GetPage($i)
     $stream=[Windows.Storage.Streams.InMemoryRandomAccessStream,Windows.Storage.Streams,ContentType=WindowsRuntime]::new()

@@ -267,16 +267,20 @@ def read_sources(files, folder):
 
     SOURCE_NOTES.clear()
 
-    def add(data, suffix, label):
+    def add(data, suffix, label, main=True):
+        """그림을 일단 모두 받는다. 장수가 넘치면 끝에서 골라 쓴다(멈추지 않는다). main: 교사가 직접 넣은 그림·PDF 쪽."""
         data, suffix = _compact(data, suffix)
-        if len(pictures) >= MAX_IMAGES:
-            raise ValueError("그림이 %d장을 넘습니다. 이번 차시에 쓸 쪽이나 그림만 남겨 주세요." % MAX_IMAGES)
-        if sum(p["path"].stat().st_size for p in pictures) + len(data) > MAX_BYTES:
-            raise ValueError("그림 용량이 너무 큽니다. 이번 차시에 쓸 쪽이나 그림만 남겨 주세요.")
         n = len(pictures) + 1
-        path = folder / ("image%03d%s" % (n, suffix))
+        path = folder / ("raw%04d%s" % (n, suffix))
         path.write_bytes(data)
-        pictures.append({"n": n, "label": label, "path": path})
+        area = len(data)
+        if Image is not None:
+            try:
+                with Image.open(io.BytesIO(data)) as im:
+                    area = im.size[0] * im.size[1]
+            except Exception:
+                pass
+        pictures.append({"n": n, "label": label, "path": path, "main": main, "area": area, "file": label.split(" ")[0]})
         return n
 
     def numkey(name):
@@ -296,11 +300,9 @@ def read_sources(files, folder):
                                         str(resource("pdfpages.ps1")), str(file), tmp], timeout=180)
                 pages = sorted(Path(tmp).glob("*.png"), key=lambda p: numkey(p.stem))
                 if result.returncode or not pages:
-                    if "Maximum 40 pages" in (result.stdout or "") + (result.stderr or ""):
-                        raise ValueError("%s: PDF가 40쪽을 넘습니다. 이번 차시에 쓸 쪽만 따로 저장해 넣어 주세요." % file.name)
+                    if "Maximum 80 pages" in (result.stdout or "") + (result.stderr or ""):
+                        raise ValueError("%s: PDF가 80쪽을 넘습니다. 이번 차시에 쓸 쪽만 따로 저장해 넣어 주세요." % file.name)
                     raise ValueError("PDF를 열 수 없습니다: " + file.name)
-                if len(pages) > MAX_IMAGES - len(pictures):
-                    raise ValueError("%s: PDF가 %d쪽이라 너무 많습니다. 이번 차시에 쓸 쪽만 따로 저장해 넣어 주세요(그림은 모두 %d장까지)." % (file.name, len(pages), MAX_IMAGES))
                 for i, page in enumerate(pages, 1):
                     add(page.read_bytes(), ".png", "%s %d쪽" % (file.name, i))
         elif ext in (".pptx", ".docx", ".hwpx"):
@@ -308,9 +310,7 @@ def read_sources(files, folder):
             with zipfile.ZipFile(file) as z:
                 names = z.namelist()
                 media = [n for n in names if re.search(r"/media/|bindata/", n, re.I) and n.lower().endswith(IMAGE_EXT)]
-                keep, dropped = _pick_media(z, sorted(media, key=numkey), max(0, MAX_IMAGES - len(pictures)))
-                if dropped:
-                    SOURCE_NOTES.append("%s: 그림이 많아 큰 그림 %d장만 쓰고 작은 그림 %d장은 뺐습니다." % (file.name, len(keep), dropped))
+                keep, dropped = _pick_media(z, sorted(media, key=numkey), 400)
                 media = [n for n in media if n in keep]
                 done = {}
                 for name in sorted((n for n in names if re.fullmatch(pattern, n)), key=numkey):
@@ -327,22 +327,55 @@ def read_sources(files, folder):
                                     full = "ppt/" + target.replace("../", "")
                                     if full in keep:
                                         if full not in done:
-                                            done[full] = add(z.read(full), Path(full).suffix.lower(), "%s 슬라이드 %d" % (file.name, num))
+                                            done[full] = add(z.read(full), Path(full).suffix.lower(), "%s 슬라이드 %d" % (file.name, num), False)
                                         used.append(done[full])
                         if used:
-                            notes.append("이 슬라이드의 그림: " + ", ".join("그림 %d" % n for n in used))
+                            notes.append("이 슬라이드의 그림: " + ", ".join("그림 \u27e6%d\u27e7" % n for n in used))
                     if text:
                         notes.append(text)
                 for name in sorted(media, key=numkey):
                     if name not in done:
-                        done[name] = add(z.read(name), Path(name).suffix.lower(), "%s 안의 그림" % file.name)
+                        done[name] = add(z.read(name), Path(name).suffix.lower(), "%s 안의 그림" % file.name, False)
         elif ext in IMAGE_EXT:
             add(file.read_bytes(), ext, file.name)
         else:
             raise ValueError("지원하지 않는 파일입니다: " + file.name)
+    # 장수·용량이 넘치면 멈추지 않고 골라 쓴다: 직접 넣은 그림과 PDF 쪽을 먼저, 문서 안 그림은 큰 것부터
+    order = sorted(pictures, key=lambda p: (not p["main"], 0 if p["main"] else -p["area"], p["n"]))
+    keep, size = [], 0
+    for p in order:
+        b = p["path"].stat().st_size
+        if len(keep) < MAX_IMAGES and size + b <= MAX_BYTES:
+            keep.append(p)
+            size += b
+    if len(keep) < len(pictures):
+        SOURCE_NOTES.append("그림이 모두 %d장이라 %d장만 골라 씁니다(직접 넣은 그림과 PDF 쪽 먼저, 문서 안 그림은 큰 것부터). 빠진 그림이 필요하면 이번 차시 부분만 넣어 주세요."
+                            % (len(pictures), len(keep)))
+    keep.sort(key=lambda p: p["n"])
+    renum = {}
+    for new, p in enumerate(keep, 1):
+        renum[p["n"]] = new
+        target = folder / ("image%03d%s" % (new, p["path"].suffix))
+        p["path"].rename(target)
+        p["path"], p["n"] = target, new
+    for p in pictures:
+        if p not in keep:
+            try:
+                p["path"].unlink()
+            except OSError:
+                pass
+    pictures = [{"n": p["n"], "label": p["label"], "path": p["path"]} for p in keep]
+
+    def refs(line):
+        if "\u27e6" not in line:
+            return line
+        nums = [renum[int(x)] for x in re.findall("\u27e6(\\d+)\u27e7", line) if int(x) in renum]
+        return "이 슬라이드의 그림: " + ", ".join("그림 %d" % n for n in nums) if nums else None
+    notes = [x for x in map(refs, notes) if x is not None]
     text = "\n".join(notes)
     if len(text) > MAX_TEXT:
-        raise ValueError("자료가 너무 깁니다. 해당 차시 부분만 넣어 주세요.")
+        SOURCE_NOTES.append("자료의 글이 너무 길어 앞부분 %d자만 씁니다. 이번 차시 부분만 넣으면 더 정확합니다." % MAX_TEXT)
+        text = text[:MAX_TEXT]
     return text, pictures
 
 

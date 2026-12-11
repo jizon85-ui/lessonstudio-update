@@ -1,12 +1,12 @@
 {
- "version": "2026.12.11.1",
+ "version": "2026.12.11.2",
  "exe": 2,
  "min_exe": 2,
- "notes": "PPT·문서에 그림이 많아도 오류 없이 들어감: 큰 그림은 자동으로 줄이고, 40장을 넘으면 큰 그림부터 골라 씀",
+ "notes": "그림이 40장을 넘어도 멈추지 않고 자동으로 골라 씀(여러 파일을 함께 넣을 때 포함), 글이 길어도 앞부분만 쓰고 계속 진행",
  "files": {
   "studio.py": {
-   "sha256": "54c68e90eabfbd47e562e2fda3f62ef651887a166d78865e72b932c426f1e2c8",
-   "size": 125488
+   "sha256": "0d9b30e0943841a4d4dc027d1b779e131c7e428e2ccdd15687c696077e185c12",
+   "size": 126776
   },
   "lesson_core.py": {
    "sha256": "1d3b3d735aaaa20f6aec0fa1099bcf5cc4b7604a5719cfdf04e56f4bdc5338de",
@@ -29,7 +29,7 @@
    "size": 7759
   },
   "pdfpages.ps1": {
-   "sha256": "0b8f24af029c58330add23874341b8b40f7c385d9aa50283dad7abff43419575",
+   "sha256": "a9fc800fa1a646e35ff8d6ee556d727fc86518824c7bc7ce87bf2821df078816",
    "size": 2059
   },
   "icon.ico": {
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "fc6a2c136774d4d2c862949bfc05e15a92b83c13276a2d1d142d80e01fbd844c",
+   "sha256": "9ab7ade092450d8f9aafc94135ecf30a15a1bc0c7eb0a47851c3209014257cf1",
    "size": 37
   }
  }
