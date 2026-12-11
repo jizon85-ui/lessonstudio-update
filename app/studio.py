@@ -1030,6 +1030,14 @@ GEMINI_ID = re.compile(r"(?i)\bgemini-[0-9]+(?:[.][0-9]+)*-[a-z0-9-]+")
 GEMINI_LABEL = re.compile(r"Gemini [0-9]+(?:[.][0-9]+)* (?:Flash|Pro)(?: \((?:Low|Medium|High)\))?")
 
 
+GEMINI_STEPS = ("① 인터넷 브라우저가 열리면 Google 계정으로 로그인하고 ‘허용’을 누릅니다.\n"
+                "② 긴 코드가 나오면 그 아래 ‘Copy to clipboard’(복사) 단추를 누릅니다.\n"
+                "③ 함께 열린 검은 창을 마우스로 한 번 누릅니다. ‘authorization code...’라고 흐리게 적힌 줄이 붙여 넣는 곳입니다.\n"
+                "④ 그 창에서 마우스 오른쪽 단추를 한 번 누르거나 Ctrl+V를 눌러 코드를 붙여 넣고 Enter를 누릅니다.\n"
+                "⑤ 로그인이 끝났다는 화면으로 바뀌면 검은 창을 닫습니다(오른쪽 위 ×). 그러면 수업공방이 연결을 확인합니다.\n\n"
+                "코드가 안 나오고 바로 로그인되면 ②~④는 건너뛰고 검은 창만 닫으면 됩니다.")
+
+
 def find_agy():
     home = Path.home()
     local = Path(os.getenv("LOCALAPPDATA") or home / "AppData/Local")
@@ -1722,7 +1730,7 @@ def main():
 
     waiting = {}
 
-    def wait_window(title, message, delay):
+    def wait_window(title, message, delay, top=False):
         """오래 걸리는 일을 눈에 띄는 창으로 알린다: 무엇을 하는지, 얼마나 걸리는지, 지금까지 지난 시간."""
         started = busy_since[0]
 
@@ -1758,6 +1766,12 @@ def main():
             y = win.winfo_rooty() + max(0, (win.winfo_height() - box.winfo_reqheight()) // 3)
             box.geometry("+%d+%d" % (x, y))
             box.lift()
+            if top:      # 로그인용 검은 창이나 브라우저에 가려지지 않게
+                try:
+                    box.attributes("-topmost", True)
+                    box.geometry("+%d+%d" % (max(0, win.winfo_screenwidth() - box.winfo_reqwidth() - 30), 30))
+                except tk.TclError:
+                    pass
             tick()
         if delay:
             win.after(delay, open_it)
@@ -1813,6 +1827,9 @@ def main():
                                                     "· 그때까지는 ‘로그아웃’ 후 유료 개인 계정이나 ChatGPT·Gemini로 연결해 쓰실 수 있습니다.")
                         elif value[1] and value[0] in ("Claude", "ChatGPT"):
                             learn_models(value[0], value[2] if len(value) > 2 else "")
+                elif kind == "guide":
+                    close_wait()
+                    wait_window(value[0], value[1], 0, True)
                 elif kind == "models":
                     name, who, found, why = value
                     probing.discard(name)
@@ -1930,6 +1947,7 @@ def main():
                 models = gemini_models(tool)
                 if not models:
                     log("새 창에서 Google 계정으로 로그인하세요. 로그인이 끝나면 그 창을 닫아 주세요.")
+                    events.put(("guide", None, ("Gemini 로그인 순서", GEMINI_STEPS)))
                     flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
                     try:
                         subprocess.Popen(tool, env=agy_env(), creationflags=flags).wait(timeout=600)

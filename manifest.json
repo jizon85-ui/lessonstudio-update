@@ -1,12 +1,12 @@
 {
- "version": "2026.12.11.11",
+ "version": "2026.12.11.12",
  "exe": 2,
  "min_exe": 2,
- "notes": "Claude 계정이 무료 요금제로 연결되면 알아보고 쉬운 말로 안내",
+ "notes": "Gemini 로그인 때 코드를 어디에 붙여 넣는지 순서를 알려 주는 안내 창 추가",
  "files": {
   "studio.py": {
-   "sha256": "ecfd75a88e85129cb5f2d0a12075a1eaa26fb19fea96b6a9b929ad40020b6d94",
-   "size": 155106
+   "sha256": "831f7affb75003ccef3a17137933c3c6e450079e73df84ebc2fe602f3c1a1b58",
+   "size": 156547
   },
   "lesson_core.py": {
    "sha256": "c54b8804ae1f23e4c3d12b17020b0500100546859e7b8d2605deca4ae01b961a",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "765a02c50e9cc7a77ff76c72756c02b459e76f4a7d8df5150049262a3b499f02",
+   "sha256": "f6e9887e7275b1bbba9041e0a31cbd5c7bd3eff092510c03e2c302f7c31d1f8f",
    "size": 38
   }
  }
