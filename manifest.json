@@ -1,12 +1,12 @@
 {
- "version": "2026.12.11.12",
+ "version": "2026.12.11.13",
  "exe": 2,
  "min_exe": 2,
- "notes": "Gemini 로그인 때 코드를 어디에 붙여 넣는지 순서를 알려 주는 안내 창 추가",
+ "notes": "Gemini 로그인 안내에 로그인 방법(1번 Google OAuth)·색 고르기 단계 추가",
  "files": {
   "studio.py": {
-   "sha256": "831f7affb75003ccef3a17137933c3c6e450079e73df84ebc2fe602f3c1a1b58",
-   "size": 156547
+   "sha256": "c35cec3f051af00b11a5660b496f946bdaa8c43a48a3ef2546825c9a5e1ce07d",
+   "size": 157167
   },
   "lesson_core.py": {
    "sha256": "c54b8804ae1f23e4c3d12b17020b0500100546859e7b8d2605deca4ae01b961a",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "f6e9887e7275b1bbba9041e0a31cbd5c7bd3eff092510c03e2c302f7c31d1f8f",
+   "sha256": "67b95aa73d1d97ee8f607167446050f0ef17c7b0da790e640a84f519d19263ec",
    "size": 38
   }
  }
