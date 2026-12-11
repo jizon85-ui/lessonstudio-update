@@ -1,12 +1,12 @@
 {
- "version": "2026.12.11.9",
+ "version": "2026.12.11.10",
  "exe": 2,
  "min_exe": 2,
- "notes": "ChatGPT: 연결 도구가 받아 둔 계정별 실제 모델 목록을 읽어 확인 후보로 사용",
+ "notes": "연결 도구 설치·로그인 중에는 큰 안내 창으로 무엇을 하는지, 얼마나 걸리는지, 지난 시간을 보여 줌",
  "files": {
   "studio.py": {
-   "sha256": "f3772863c37601fe95c80f1547b11bcd2febf80252de52130382db2dcfb8bd0f",
-   "size": 150612
+   "sha256": "ccfe50089e53537bc2d3415dbb2f63e3352435f898b24d9adf3e35d341c7384e",
+   "size": 153589
   },
   "lesson_core.py": {
    "sha256": "c54b8804ae1f23e4c3d12b17020b0500100546859e7b8d2605deca4ae01b961a",
@@ -37,8 +37,8 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "e16c80d8454d0ebb10681d38101b1c5382d4255be5ecf542042d61ff0bac220b",
-   "size": 37
+   "sha256": "590ebdabd7848ba2b1f02b1090b94f5c0f50468388cf4b632beddd47d30cffcd",
+   "size": 38
   }
  }
 }

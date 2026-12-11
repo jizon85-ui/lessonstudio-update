@@ -1700,6 +1700,12 @@ def main():
         bar.configure(mode="indeterminate")
         bar.start(12)
         status.set(label)
+        if "설치 중" in label:
+            wait_window("연결 도구를 설치하고 있어요", "처음 한 번만 하는 설치입니다. 보통 2~10분 걸리고, 인터넷이 느리면 더 걸릴 수 있어요.\n"
+                        "설치가 끝나면 로그인 창(브라우저)이 자동으로 열립니다. 이 창은 끝나면 저절로 닫혀요.", 0)
+        elif "연결 확인" in label:
+            wait_window("계정을 연결하고 있어요", "브라우저나 새 창이 열리면 거기서 로그인해 주세요. 로그인을 마치면 이 창은 저절로 닫혀요.\n"
+                        "보통 1~3분 걸립니다.", 3000)
 
         def run():
             try:
@@ -1710,7 +1716,60 @@ def main():
                 events.put(("error", None, str(exc) or "작업을 마치지 못했습니다."))
         threading.Thread(target=run, daemon=True).start()
 
+    waiting = {}
+
+    def wait_window(title, message, delay):
+        """오래 걸리는 일을 눈에 띄는 창으로 알린다: 무엇을 하는지, 얼마나 걸리는지, 지금까지 지난 시간."""
+        started = busy_since[0]
+
+        def tick():
+            box = waiting.get("win")
+            if not box or busy_since[0] != started:
+                return
+            sec = int(time.time() - started)
+            waiting["clock"].set("지난 시간  %d분 %02d초" % (sec // 60, sec % 60))
+            box.after(1000, tick)
+
+        def open_it():
+            if busy_since[0] != started or waiting.get("win"):
+                return
+            box = tk.Toplevel(win)
+            box.title(APP)
+            box.configure(background=BG, padx=22, pady=18)
+            box.transient(win)
+            box.resizable(False, False)
+            ttk.Label(box, text=title, font=("맑은 고딕", 15, "bold")).pack(anchor="w")
+            ttk.Label(box, text=message, justify="left", wraplength=int(460 * zoom)).pack(anchor="w", pady=(8, 10))
+            waiting["clock"] = tk.StringVar()
+            ttk.Label(box, textvariable=waiting["clock"], font=("맑은 고딕", 13, "bold")).pack(anchor="w")
+            ttk.Label(box, textvariable=status, style="Small.TLabel", wraplength=int(460 * zoom), justify="left").pack(anchor="w", pady=(6, 8))
+            pb = ttk.Progressbar(box, mode="indeterminate", length=int(460 * zoom))
+            pb.pack(fill="x")
+            pb.start(14)
+            ttk.Label(box, text="이 창을 닫아도 작업은 계속됩니다.", style="Small.TLabel").pack(anchor="w", pady=(8, 0))
+            box.protocol("WM_DELETE_WINDOW", close_wait)
+            waiting["win"] = box
+            box.update_idletasks()
+            x = win.winfo_rootx() + max(0, (win.winfo_width() - box.winfo_reqwidth()) // 2)
+            y = win.winfo_rooty() + max(0, (win.winfo_height() - box.winfo_reqheight()) // 3)
+            box.geometry("+%d+%d" % (x, y))
+            box.lift()
+            tick()
+        if delay:
+            win.after(delay, open_it)
+        else:
+            open_it()
+
+    def close_wait():
+        box = waiting.pop("win", None)
+        if box:
+            try:
+                box.destroy()
+            except tk.TclError:
+                pass
+
     def idle():
+        close_wait()
         busy_since[0] = None
         bar.stop()
         bar.configure(mode="determinate", value=0)
