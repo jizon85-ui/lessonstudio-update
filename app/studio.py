@@ -969,7 +969,11 @@ def claude_account(cli):
         return ""
     if not isinstance(data, dict) or not data.get("loggedIn"):
         return ""
-    return " · ".join(str(data[k]) for k in ("email", "orgName") if data.get(k))[:60]
+    who = " · ".join(str(data[k]) for k in ("email", "orgName") if data.get(k))[:60]
+    plan = str(data.get("subscriptionType") or data.get("subscription_type") or data.get("plan") or "").lower()
+    if "free" in plan:
+        who += " · 무료 요금제"
+    return who
 
 
 def logout_account(name):
@@ -1796,7 +1800,18 @@ def main():
                         except NameError:
                             pass
                         conn_label.configure(style="On.TLabel" if value[1] else "Off.TLabel")
-                        if value[1] and value[0] in ("Claude", "ChatGPT"):
+                        free = value[0] == "Claude" and len(value) > 2 and "무료 요금제" in (value[2] or "")
+                        if free:
+                            conn_label.configure(style="Off.TLabel")
+                            if free_told.get("who") != value[2]:
+                                free_told["who"] = value[2]
+                                messagebox.showinfo(APP, "이 Claude 계정은 무료 요금제로 연결되었습니다.\n\n"
+                                                    "무료 요금제로는 수업공방이 쓰는 연결 방식(Claude Code)으로 수업을 만들 수 없습니다.\n\n"
+                                                    "· 학교(교육청) 계정이라면: 학교·교육청의 Claude 조직에 가입 승인이 되어야 유료 기능이 열립니다. "
+                                                    "담당자에게 조직 가입(초대) 승인을 요청해 주세요.\n"
+                                                    "· 로그인할 때 조직을 고르는 화면이 나오면 ‘개인’이 아니라 학교 조직을 골라 주세요.\n"
+                                                    "· 그때까지는 ‘로그아웃’ 후 유료 개인 계정이나 ChatGPT·Gemini로 연결해 쓰실 수 있습니다.")
+                        elif value[1] and value[0] in ("Claude", "ChatGPT"):
                             learn_models(value[0], value[2] if len(value) > 2 else "")
                 elif kind == "models":
                     name, who, found, why = value
@@ -1833,6 +1848,7 @@ def main():
         events.put(("log", None, msg))
 
     probing = set()
+    free_told = {}
 
     def learn_models(name, who, force=False):
         """로그인한 계정으로 쓸 수 있는 모델을 한 번 알아 둔다(계정이 바뀌면 다시)."""

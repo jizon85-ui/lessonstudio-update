@@ -1,12 +1,12 @@
 {
- "version": "2026.12.11.10",
+ "version": "2026.12.11.11",
  "exe": 2,
  "min_exe": 2,
- "notes": "연결 도구 설치·로그인 중에는 큰 안내 창으로 무엇을 하는지, 얼마나 걸리는지, 지난 시간을 보여 줌",
+ "notes": "Claude 계정이 무료 요금제로 연결되면 알아보고 쉬운 말로 안내",
  "files": {
   "studio.py": {
-   "sha256": "ccfe50089e53537bc2d3415dbb2f63e3352435f898b24d9adf3e35d341c7384e",
-   "size": 153589
+   "sha256": "ecfd75a88e85129cb5f2d0a12075a1eaa26fb19fea96b6a9b929ad40020b6d94",
+   "size": 155106
   },
   "lesson_core.py": {
    "sha256": "c54b8804ae1f23e4c3d12b17020b0500100546859e7b8d2605deca4ae01b961a",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "590ebdabd7848ba2b1f02b1090b94f5c0f50468388cf4b632beddd47d30cffcd",
+   "sha256": "765a02c50e9cc7a77ff76c72756c02b459e76f4a7d8df5150049262a3b499f02",
    "size": 38
   }
  }
