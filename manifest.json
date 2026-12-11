@@ -1,12 +1,12 @@
 {
- "version": "2026.12.11.2",
+ "version": "2026.12.11.3",
  "exe": 2,
  "min_exe": 2,
- "notes": "그림이 40장을 넘어도 멈추지 않고 자동으로 골라 씀(여러 파일을 함께 넣을 때 포함), 글이 길어도 앞부분만 쓰고 계속 진행",
+ "notes": "PPT는 슬라이드 한 장을 그림 한 장으로 넣음(PowerPoint 필요), 그림 제한 40장에서 80장으로",
  "files": {
   "studio.py": {
-   "sha256": "0d9b30e0943841a4d4dc027d1b779e131c7e428e2ccdd15687c696077e185c12",
-   "size": 126776
+   "sha256": "f54e364553be5480135c5feb996c8a46fbdb9c590f16bd6dec144bbdd4cc6fef",
+   "size": 130273
   },
   "lesson_core.py": {
    "sha256": "1d3b3d735aaaa20f6aec0fa1099bcf5cc4b7604a5719cfdf04e56f4bdc5338de",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "9ab7ade092450d8f9aafc94135ecf30a15a1bc0c7eb0a47851c3209014257cf1",
+   "sha256": "d2d0c6904cb529d7e49555b9171edb117da0cf7268b3075f119aee88406d535e",
    "size": 37
   }
  }

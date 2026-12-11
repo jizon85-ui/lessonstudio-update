@@ -43,7 +43,7 @@ ROOT.mkdir(parents=True, exist_ok=True)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
-MAX_IMAGES, MAX_BYTES, MAX_TEXT = 40, 60 * 1024 * 1024, 60000
+MAX_IMAGES, MAX_BYTES, MAX_TEXT = 80, 150 * 1024 * 1024, 60000
 SEND_BUDGET = 7 * 1024 * 1024       # claude -p 표준 입력 한도(10MB)보다 넉넉히 작게
 BUILD_IMAGES = 8                    # 수업 제작 단계에 보내는 그림 수 상한
 
@@ -260,6 +260,59 @@ def _pick_media(z, names, room):
     return {n for _, n in cand}, dropped
 
 
+PPT_PS1 = r"""
+param([string]$InputFile,[string]$OutDir)
+$ErrorActionPreference='Stop'
+$app=New-Object -ComObject PowerPoint.Application
+$before=$app.Presentations.Count
+$pres=$null
+try {
+    $pres=$app.Presentations.Open($InputFile,-1,0,0)
+    $w=2000; $h=[int](2000*$pres.PageSetup.SlideHeight/$pres.PageSetup.SlideWidth)
+    $i=0
+    foreach($slide in $pres.Slides){ $i++; $slide.Export((Join-Path $OutDir ('slide{0:d3}.png' -f $i)),'PNG',$w,$h) }
+} finally {
+    if($pres){ $pres.Close() }
+    if($before -eq 0){ $app.Quit() }
+}
+"""
+
+
+def render_slides(file, tmp):
+    """PPT 슬라이드를 한 장씩 그림으로 만든다(Windows에 PowerPoint가 있을 때). 못 하면 빈 목록."""
+    try:
+        if sys.platform == "win32":
+            script = Path(tmp) / "pptslides.ps1"
+            script.write_text(PPT_PS1, encoding="utf-8-sig")
+            run_quiet(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                       str(script), str(Path(file).resolve()), str(tmp)], timeout=150)
+        elif shutil.which("soffice") and shutil.which("pdftoppm"):
+            run_quiet(["soffice", "--headless", "--convert-to", "pdf", "--outdir", str(tmp), str(file)], timeout=150)
+            pdf = Path(tmp) / (Path(file).stem + ".pdf")
+            if pdf.exists():
+                run_quiet(["pdftoppm", "-scale-to", "2000", "-png", str(pdf), str(Path(tmp) / "slide")], timeout=150)
+    except Exception:
+        return []
+    return sorted(Path(tmp).glob("slide*.png"), key=lambda p: [int(x) for x in re.findall(r"\d+", p.stem)])
+
+
+def _slide_order(z, names):
+    """화면에 보이는 순서대로 슬라이드 파일 이름을 돌려준다."""
+    numeric = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)), key=lambda n: [int(x) for x in re.findall(r"\d+", n)])
+    try:
+        rels = {r.get("Id"): r.get("Target", "") for r in ElementTree.fromstring(z.read("ppt/_rels/presentation.xml.rels"))}
+        out = []
+        for node in ElementTree.fromstring(z.read("ppt/presentation.xml")).iter():
+            if node.tag.rsplit("}", 1)[-1] == "sldId":
+                rid = next((v for k, v in node.attrib.items() if k.rsplit("}", 1)[-1] == "id" and k.startswith("{")), None)
+                name = "ppt/" + rels.get(rid, "").lstrip("/").replace("ppt/", "", 1)
+                if name in names:
+                    out.append(name)
+        return out if len(out) == len(numeric) else numeric
+    except Exception:
+        return numeric
+
+
 def read_sources(files, folder):
     """파일들을 읽어 (본문 메모, 그림 목록)을 돌려준다. 그림: [{"n":번호,"label":설명,"path":Path}]"""
     folder = Path(folder)
@@ -313,10 +366,23 @@ def read_sources(files, folder):
                 keep, dropped = _pick_media(z, sorted(media, key=numkey), 400)
                 media = [n for n in media if n in keep]
                 done = {}
-                for name in sorted((n for n in names if re.fullmatch(pattern, n)), key=numkey):
+                parts = _slide_order(z, names) if ext == ".pptx" else sorted((n for n in names if re.fullmatch(pattern, n)), key=numkey)
+                shots = []
+                if ext == ".pptx":
+                    with tempfile.TemporaryDirectory() as tmp:
+                        shots = render_slides(file, tmp)
+                        if len(shots) == len(parts) and shots:
+                            shots = [add(p.read_bytes(), ".png", "%s 슬라이드 %d" % (file.name, i)) for i, p in enumerate(shots, 1)]
+                            media = []
+                        else:
+                            shots = []
+                            SOURCE_NOTES.append("%s: 슬라이드를 통째로 그림으로 바꾸지 못해(PowerPoint가 필요합니다) 슬라이드 안의 그림을 따로 꺼내 씁니다." % file.name)
+                for num, name in enumerate(parts, 1):
                     text = _xml_text(z.read(name))
-                    if ext == ".pptx":
-                        num = numkey(name)[-1]
+                    if ext == ".pptx" and shots:
+                        notes.append("[슬라이드 %d]" % num)
+                        notes.append("이 슬라이드 전체 모습: 그림 \u27e6%d\u27e7" % shots[num - 1])
+                    elif ext == ".pptx":
                         notes.append("[슬라이드 %d]" % num)
                         rel = "ppt/slides/_rels/%s.rels" % name.rsplit("/", 1)[-1]
                         used = []
@@ -370,7 +436,7 @@ def read_sources(files, folder):
         if "\u27e6" not in line:
             return line
         nums = [renum[int(x)] for x in re.findall("\u27e6(\\d+)\u27e7", line) if int(x) in renum]
-        return "이 슬라이드의 그림: " + ", ".join("그림 %d" % n for n in nums) if nums else None
+        return line.split(":")[0] + ": " + ", ".join("그림 %d" % n for n in nums) if nums else None
     notes = [x for x in map(refs, notes) if x is not None]
     text = "\n".join(notes)
     if len(text) > MAX_TEXT:
@@ -405,7 +471,7 @@ def shrink(path, max_px, quality=82):
 
 def images_for_ai(pictures):
     """보낼 그림을 입력 한도 안에 들어오도록 줄인다. [{"n","label","data","mime"}]"""
-    for max_px in (1100, 900, 700, 520):
+    for max_px in (1100, 900, 700, 520, 400):
         out, total = [], 0
         for p in pictures:
             data, mime = shrink(p["path"], max_px, 80)
