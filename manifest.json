@@ -1,24 +1,24 @@
 {
- "version": "2026.12.11.14",
+ "version": "2026.12.12.1",
  "exe": 2,
  "min_exe": 2,
- "notes": "색칠하기 그림을 화면 남는 자리에 맞춰 가장 크게 자동 조절",
+ "notes": "수업 화면: 남는 자리만큼 그림·글자 크게, 다시 하기는 풀던 문제부터, 진행 막대를 눌러 원하는 활동으로 이동, 길게 눌러도 메뉴 안 뜸 / 프로그램: 한글(HWP) 자료 넣기, 자료 모두 비우기, 학생 설정 저장 확인, 오류 안내를 쉬운 말로",
  "files": {
   "studio.py": {
-   "sha256": "c35cec3f051af00b11a5660b496f946bdaa8c43a48a3ef2546825c9a5e1ce07d",
-   "size": 157167
+   "sha256": "41df8ab8e38963ae9305bd85b670b0c2ba8efb68fd30b47bb3e24e100ff8a2f9",
+   "size": 165318
   },
   "lesson_core.py": {
-   "sha256": "c54b8804ae1f23e4c3d12b17020b0500100546859e7b8d2605deca4ae01b961a",
-   "size": 70843
+   "sha256": "1f32e4306f20b99c55d9cecda0acc22309dc126fd39e1a2030dacbeeaac23b49",
+   "size": 70844
   },
   "updater.py": {
    "sha256": "dec561e9c5f15a7ec81ac2b8257a11dabd8d6ac7958e276fe46363a54a7379c2",
    "size": 5201
   },
   "lesson_template.html": {
-   "sha256": "b338275ba8058c6fe938480d6085d167395d0c8d6bb156ed2c0dd63e1930d3c7",
-   "size": 71687
+   "sha256": "670d1c7bd3a736dbf16b4ee3902d83ee6f103023aad82badd54b9b98101031c1",
+   "size": 73936
   },
   "example_lesson.json": {
    "sha256": "17546c100bbf8b4b58555a1f6d56de675456cc70593c06aa0696694fe3d78a36",
@@ -37,8 +37,8 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "d2967df8358f8cc289d6566f1f614f656d80d09cb82a3d7f7dd4264dcc17b47c",
-   "size": 38
+   "sha256": "45dc1c1eedb2fb04bbe29bfe19cf7b7a6dd540046ab89c7e04bd47d39a5f3bf1",
+   "size": 37
   }
  }
 }

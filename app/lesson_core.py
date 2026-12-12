@@ -141,7 +141,7 @@ def plan_format(n, has_students):
         '"do":"학생이 실제로 하는 일(무엇을 보고 무엇을 누르거나 옮기는지 구체적으로)"' + who + '} 정확히 %d개],' % n +
         '"signature":"대표 활동의 조작과 그 결과로 생기는 변화","review":"정리","quiz":"퀴즈","supports":"관찰에 맞춘 지원",'
         '"sources":"쓸 원본 그림과 대체 여부","must":"교사가 꼭 반영하라고 한 내용 각각을 어느 단계에 어떻게 넣었는지(없으면 빈 문자열)",'
-        '"images":[수업에 실제로 쓸 그림 번호, 최대 8개]}. ' + ENGINE_LIST +
+        '"images":[수업에 실제로 쓸 그림 번호, 최대 16개]}. ' + ENGINE_LIST +
         'activities 중 하나 이상 %d개 이하가 custom이고 signature는 그중 대표 활동을 설명한다. ' % MAX_CUSTOM +
         '자료 부족 시 {"error":"필요 자료"}.'
     )
