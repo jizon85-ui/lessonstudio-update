@@ -410,6 +410,21 @@ def _slide_order(z, names):
 
 def read_sources(files, folder):
     """파일들을 읽어 (본문 메모, 그림 목록)을 돌려준다. 그림: [{"n":번호,"label":설명,"path":Path}]"""
+    now = [None]
+    name = lambda: now[0].name if now[0] else "자료"
+    try:
+        return _read_sources(files, folder, now)
+    except zipfile.BadZipFile:
+        raise ValueError("%s: 파일이 손상되었거나 암호가 걸려 있어 열 수 없습니다. 프로그램에서 다시 저장한 뒤 넣어 주세요." % name())
+    except FileNotFoundError:
+        raise ValueError("%s: 파일을 찾을 수 없습니다. 파일을 옮기거나 지웠다면 자료 목록에서 빼고 다시 넣어 주세요." % name())
+    except PermissionError:
+        raise ValueError("%s: 파일을 읽을 수 없습니다. 다른 프로그램에서 열려 있으면 닫고 다시 해 주세요." % name())
+    except subprocess.TimeoutExpired:
+        raise ValueError("%s: 파일을 그림으로 바꾸는 데 너무 오래 걸립니다. 이번 차시에 쓸 쪽만 따로 저장해 넣어 주세요." % name())
+
+
+def _read_sources(files, folder, now):
     folder = Path(folder)
     notes, pictures = [], []
 
@@ -418,6 +433,7 @@ def read_sources(files, folder):
     def add(data, suffix, label, main=True):
         """그림을 일단 모두 받는다. 장수가 넘치면 끝에서 골라 쓴다(멈추지 않는다). main: 교사가 직접 넣은 그림·PDF 쪽."""
         data, suffix = _compact(data, suffix)
+        suffix = {b"\xff\xd8": ".jpg", b"\x89P": ".png", b"GI": ".gif", b"BM": ".bmp"}.get(bytes(data[:2]), suffix)
         n = len(pictures) + 1
         path = folder / ("raw%04d%s" % (n, suffix))
         path.write_bytes(data)
@@ -435,10 +451,20 @@ def read_sources(files, folder):
         return [int(x) for x in re.findall(r"\d+", name)]
 
     for file in map(Path, files):
+        now[0] = file
         ext = file.suffix.lower()
         notes.append("자료: " + file.name)
         if ext == ".txt":
-            notes.append(file.read_text(encoding="utf-8-sig", errors="replace"))
+            notes.append(student_file_text(file))
+        elif ext == ".hwp":
+            text, pics = _hwp_read(file)
+            if text:
+                notes.append(text)
+            for _, data in pics:
+                add(data, ".png", "%s 안의 그림" % file.name, False)
+            SOURCE_NOTES.append("%s: 한글(HWP) 파일은 글과 안에 든 그림만 읽습니다. 쪽 모양 그대로 쓰려면 한글에서 PDF로 저장해 넣어 주세요." % file.name)
+            if not text and not pics:
+                raise ValueError("%s: 읽을 수 있는 내용이 없습니다. 한글에서 PDF로 저장해 넣어 주세요." % file.name)
         elif ext == ".pdf":
             with tempfile.TemporaryDirectory() as tmp:
                 if shutil.which("pdftoppm"):
@@ -658,6 +684,11 @@ NOT_NAME = {"정보", "이름", "성명", "특성", "설정", "현황", "학년"
 
 def _hwp_text(path):
     """옛 한글(.hwp) 파일의 본문 글자를 읽는다. 암호가 걸린 파일은 읽지 못한다."""
+    return _hwp_read(path)[0]
+
+
+def _hwp_read(path):
+    """옛 한글(.hwp) 파일의 (본문 글자, [(그림 이름, 그림 데이터)])."""
     import struct
     import zlib
     data = Path(path).read_bytes()
@@ -748,7 +779,16 @@ def _hwp_text(path):
                     i += 1
                 lines.append("".join(out).encode("utf-16", "surrogatepass").decode("utf-16", "replace"))
             pos += length
-    return "\n".join(x.strip() for x in "\n".join(lines).split("\n") if x.strip())
+    pics = []
+    for entry in entries:
+        if entry[1] == 2 and re.fullmatch(r"BIN[0-9A-Fa-f]{4}\.\w+", entry[0]) and entry[0].lower().endswith(IMAGE_EXT):
+            raw = stream(entry)
+            try:
+                raw = zlib.decompress(raw, -15)
+            except zlib.error:
+                pass
+            pics.append((entry[0], raw))
+    return "\n".join(x.strip() for x in "\n".join(lines).split("\n") if x.strip()), pics
 
 
 def student_file_text(path):
@@ -1437,7 +1477,11 @@ class Job:
             self.log("JSON 문법 오류만 다시 고치는 중…")
             self.report.append("JSON 문법 오류 → 그 부분만 다시 요청")
             fixed = self.timed("부분 보정", "fix", core.repair_json_prompt(parts["LESSON_JSON"], exc), None)
-            lesson = core.parse_json_loose(fixed)
+            try:
+                lesson = core.parse_json_loose(fixed)
+            except ValueError:
+                raise RuntimeError("AI가 보낸 수업 내용이 중간에 끊겼거나 형식이 맞지 않아 읽지 못했습니다.\n"
+                                   "한 번 더 눌러 다시 만들어 주세요. 계속 그러면 ‘설정’에서 빠르기를 ‘균형’으로 올리거나 자료를 한 차시 분량으로 줄여 보세요.")
         fixes, bad, missing = core.validate_lesson(lesson, numbers)
         if bad or missing:
             self.log("형식이 맞지 않는 단계 %d개만 다시 만드는 중…" % (len(bad) + len(missing)))
@@ -1707,8 +1751,11 @@ def main():
         return b
 
     # --- 작업 실행
+    active = {"provider": provider.get()}
+
     def busy(work, done, label):
         cancel.clear()
+        active["provider"] = provider.get()
         busy_since[0] = time.time()
         for w in widgets:
             w.state(["disabled"])
@@ -1727,10 +1774,31 @@ def main():
             try:
                 events.put(("done", done, work()))
             except Cancelled:
-                events.put(("error", None, "취소했습니다."))
-            except Exception as exc:  # 화면에 그대로 알려 준다
+                events.put(("cancel", None, None))
+            except (RuntimeError, ValueError, TimeoutError) as exc:  # 교사에게 보여 줄 말로 만든 오류
                 events.put(("error", None, str(exc) or "작업을 마치지 못했습니다."))
+            except Exception as exc:  # 뜻밖의 오류: 자세한 내용은 파일에 남긴다
+                note_error()
+                events.put(("error", None, "예상하지 못한 문제로 작업을 마치지 못했습니다. 한 번 더 시도해 주세요.\n\n"
+                                           "계속 그러면 아래 내용과 함께 알려 주세요.\n%s: %s\n(자세한 기록: %s)"
+                                           % (type(exc).__name__, str(exc)[:300], ROOT / "error.log")))
         threading.Thread(target=run, daemon=True).start()
+
+    def note_error():
+        import traceback
+        try:
+            with open(ROOT / "error.log", "a", encoding="utf-8") as f:
+                f.write("\n[%s] 버전 %s\n%s" % (time.strftime("%Y-%m-%d %H:%M:%S"), VERSION, traceback.format_exc()))
+        except OSError:
+            pass
+
+    def tk_error(*_):
+        note_error()
+        try:
+            status.set("화면 처리 중 문제가 생겼습니다. 다시 눌러 보시고, 계속 그러면 수업공방을 닫았다가 열어 주세요.")
+        except Exception:
+            pass
+    win.report_callback_exception = tk_error
 
     waiting = {}
 
@@ -1855,6 +1923,9 @@ def main():
                 elif kind == "done":
                     idle()
                     func(value)
+                elif kind == "cancel":
+                    idle()
+                    status.set("취소했습니다. 넣은 자료와 활동안은 그대로 남아 있어요.")
                 elif kind == "error":
                     idle()
                     status.set("작업을 마치지 못했습니다.")
@@ -1917,26 +1988,29 @@ def main():
     used_models = {}
 
     def ask(stage, text, images):
-        model, effort = stage_model(settings, "plan" if stage in ("plan", "fix") else "build")
+        who = active["provider"]
+        model, effort = stage_model(settings, "plan" if stage == "plan" else "build")
+        if stage == "fix":      # 고치는 일은 수업을 만든 모델에게 맡기되 빨리 끝나게 한다
+            effort = stage_model(settings, "plan")[1]
         limit = max(3, int(settings.get("timeout_min") or 15)) * 60
-        func = {"Claude": ask_claude, "ChatGPT": ask_codex, "Gemini": ask_gemini}[provider.get()]
+        func = {"Claude": ask_claude, "ChatGPT": ask_codex, "Gemini": ask_gemini}[who]
         system = resource("teaching.txt").read_text(encoding="utf-8-sig")
-        if provider.get() == "ChatGPT":
+        if who == "ChatGPT":
             model = settings.get("gpt_model") or ""
-        if provider.get() == "Claude":
+        if who == "Claude":
             asked = settings.get("claude_model") or model
             model = usable_model(settings, "Claude", asked)
             if model != asked:
                 log("이 계정에는 Claude %s 모델이 없어 %s 모델로 만듭니다." % (asked.capitalize(), model.capitalize()))
-        if provider.get() == "Gemini":
+        if who == "Gemini":
             if not gemini_cache:
                 gemini_cache[:] = gemini_models()
             if not gemini_cache:
                 raise RuntimeError("Gemini 모델 목록을 읽지 못했어요. 계정 연결에서 Google 로그인을 완료한 뒤 다시 시도하세요.")
             chosen = settings.get("gemini_model") or ""
             model = chosen if chosen in gemini_cache else gemini_pick(gemini_cache, gemini_wants_pro(model, "build" if stage == "build" else "plan", settings["speed"]))
-        used_models["활동안" if stage in ("plan", "fix") else "수업 제작"] = "%s %s · 생각 깊이 %s" % (
-            provider.get(), model or "계정 기본 모델", EFFORT_KO.get(effort, effort))
+        used_models[{"plan": "활동안", "fix": "부분 보정"}.get(stage, "수업 제작")] = "%s %s · 생각 깊이 %s" % (
+            who, model or "계정 기본 모델", EFFORT_KO.get(effort, effort))
         return func(system, text, images, model, effort, progress, cancel, limit, min(limit, 300))
 
     # --- 계정 연결
@@ -2317,7 +2391,7 @@ def main():
                          highlightthickness=1, highlightbackground=THEME["line"], highlightcolor=THEME["accent"],
                          selectbackground=THEME["soft_hover"], selectforeground=THEME["ink"], activestyle="none")
     listbox.pack(fill="both", expand=True, pady=8)
-    empty = tk.Label(listbox, text="＋\n여기에 파일을 놓거나\n‘자료 추가’를 누르세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · HWPX · 그림 · TXT", background="#f7f9f6",
+    empty = tk.Label(listbox, text="＋\n여기에 파일을 놓거나\n‘자료 추가’를 누르세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · 한글(HWP·HWPX) · 그림 · TXT", background="#f7f9f6",
                      foreground=THEME["muted"], font=("맑은 고딕", 11), justify="center")
     empty.place(relx=0.5, rely=0.5, anchor="center")
 
@@ -2325,7 +2399,7 @@ def main():
         rejected = []
         for p in paths:
             p = Path(p)
-            if p.suffix.lower() in (".txt", ".pdf", ".pptx", ".docx", ".hwpx") + IMAGE_EXT and p.is_file():
+            if p.suffix.lower() in (".txt", ".pdf", ".pptx", ".docx", ".hwpx", ".hwp") + IMAGE_EXT and p.is_file():
                 if p not in files:
                     files.append(p)
                     listbox.insert("end", p.name)
@@ -2334,6 +2408,12 @@ def main():
         status.set("수업 자료 %d개" % len(files) + (" · 추가할 수 없는 파일: " + ", ".join(rejected) if rejected else ""))
         if files:
             empty.place_forget()
+        if rejected:
+            old = [n for n in rejected if n.lower().endswith((".ppt", ".doc", ".xls", ".xlsx", ".show", ".cell"))]
+            messagebox.showinfo(APP, "넣을 수 없는 파일이 있습니다.\n\n" + "\n".join("· " + n for n in rejected[:8]) + "\n\n"
+                                + ("옛 형식(.ppt, .doc) 파일은 그 프로그램에서 ‘다른 이름으로 저장’으로 PPTX·DOCX 또는 PDF로 바꿔 넣어 주세요.\n" if old else "")
+                                + "넣을 수 있는 파일: PDF, PPTX, DOCX, HWP, HWPX, TXT, 그림(PNG·JPG 등)\n"
+                                  "그 밖의 파일은 PDF로 저장하거나 화면을 캡처(Win+Shift+S)한 뒤 Ctrl+V로 넣으면 됩니다.")
 
     paste_dir = Path(tempfile.gettempdir()) / "lessonstudio-paste"
 
@@ -2341,7 +2421,7 @@ def main():
         """Ctrl+V: 캡처한 그림이나 복사한 파일을 수업 자료에 넣는다."""
         if event is not None and event.widget.winfo_class() in ("TEntry", "Entry", "Text", "TCombobox", "TSpinbox"):
             return None                      # 글을 쓰는 칸에서는 평소처럼 글 붙여넣기
-        if page.get() != "main" or busy_since[0]:
+        if page.get() != "main" or busy_since[0] or (event is not None and event.widget.winfo_toplevel() is not win):
             return None
         try:
             from PIL import ImageGrab
@@ -2373,7 +2453,7 @@ def main():
 
     def pick_files():
         add_files(filedialog.askopenfilenames(title="수업 자료", filetypes=[
-            ("수업 자료", "*.pdf *.pptx *.docx *.hwpx *.txt *.png *.jpg *.jpeg *.gif *.webp *.bmp"), ("모든 파일", "*.*")]))
+            ("수업 자료", "*.pdf *.pptx *.docx *.hwpx *.hwp *.txt *.png *.jpg *.jpeg *.gif *.webp *.bmp"), ("모든 파일", "*.*")]))
 
     def remove_files():
         for i in reversed(listbox.curselection()):
@@ -2382,10 +2462,19 @@ def main():
         if not files:
             empty.place(relx=0.5, rely=0.5, anchor="center")
 
+    def clear_files():
+        if files and (len(files) < 3 or messagebox.askyesno(APP, "넣어 둔 자료 %d개를 목록에서 모두 뺄까요?\n(원래 파일은 지워지지 않습니다)" % len(files))):
+            listbox.delete(0, "end")
+            del files[:]
+            empty.place(relx=0.5, rely=0.5, anchor="center")
+            status.set("자료 목록을 비웠습니다. 다음 수업의 자료를 넣어 주세요.")
+    listbox.bind("<Delete>", lambda e: remove_files())
+
     row = tk.Frame(box, background=THEME["card"])
     row.pack(fill="x")
     button(row, "＋ 자료 추가", pick_files, style="Card.TButton").pack(side="left")
     button(row, "선택 삭제", remove_files, style="Card.TButton").pack(side="left", padx=8)
+    button(row, "모두 비우기", clear_files, style="Card.TButton").pack(side="left")
 
     # --- 대상·요청
     row = card(cols, "2", "대상과 주제", row=0, column=1, sticky="new")
@@ -2516,6 +2605,22 @@ def main():
         note.pack(fill="both", expand=True)
         rows = []
         current = [None]
+        orig = [("", "", "")]
+
+        def form():
+            return name.get().strip(), kind.get().strip(), note.get("1.0", "end").strip()
+
+        def keep_edits():
+            """고친 내용을 저장하지 않고 다른 학생을 고르거나 창을 닫을 때 저장할지 묻는다. 저장했으면 True."""
+            now = form()
+            if now == orig[0] or not (now[1] or now[2]):
+                return False
+            orig[0] = now
+            if not messagebox.askyesno("학생 설정", "고친 내용을 아직 저장하지 않았습니다. 저장할까요?", parent=d):
+                return False
+            write_profile(current[0], now[1], now[2], now[0])
+            refresh()
+            return True
 
         def reload(select=None):
             rows[:] = load_profiles()
@@ -2529,12 +2634,16 @@ def main():
 
         def show(*_):
             sel = names.curselection()
+            if keep_edits():
+                reload(rows[sel[0]]["id"] if sel else None)
+                return
             p = rows[sel[0]] if sel else {"id": None, "name": "", "kind": "", "observation": ""}
             current[0] = p["id"]
             name.set(p["name"])
             kind.set(p["kind"])
             note.delete("1.0", "end")
             note.insert("1.0", p["observation"])
+            orig[0] = form()
 
         def new():
             names.selection_clear(0, "end")
@@ -2545,11 +2654,13 @@ def main():
             if not k and not o:
                 messagebox.showinfo(APP, "장애 특성 또는 관찰 내용을 한 가지 입력하세요.", parent=d)
                 return
+            orig[0] = form()
             reload(write_profile(current[0], k, o, name.get()))
             refresh()
 
         def delete():
             if current[0] is not None and messagebox.askyesno("학생 삭제", "선택한 학생의 저장된 특성을 삭제할까요?", parent=d):
+                orig[0] = form()
                 delete_profile(current[0])
                 reload()
                 refresh()
@@ -2611,7 +2722,11 @@ def main():
         d.update_idletasks()
         for target in (names, note):
             enable_drop(target, import_files)
-        ttk.Button(bar2, text="완료", command=d.destroy).pack(side="right")
+        def close():
+            keep_edits()
+            d.destroy()
+        d.protocol("WM_DELETE_WINDOW", close)
+        ttk.Button(bar2, text="완료", command=close).pack(side="right")
         ttk.Button(bar2, text="저장", command=save).pack(side="right", padx=6)
         reload()
 
@@ -2654,7 +2769,13 @@ def main():
         if not path:
             status.set("저장하지 않았습니다. 만든 수업은 보관해 두었으니 아래 ‘마지막 수업 다시 저장’으로 언제든 저장할 수 있어요.")
             return
-        Path(path).write_text(html, encoding="utf-8")
+        try:
+            Path(path).write_text(html, encoding="utf-8")
+        except OSError as exc:
+            messagebox.showerror(APP, "이 위치에 저장하지 못했습니다. 다른 폴더(예: 바탕 화면, 문서)를 골라 주세요.\n\n%s\n\n"
+                                      "만든 수업은 보관해 두었으니 ‘마지막 수업 다시 저장’을 누르면 다시 저장할 수 있어요." % exc)
+            status.set("저장하지 못했습니다. ‘마지막 수업 다시 저장’으로 다른 곳에 저장해 주세요.")
+            return
         settings["save_dir"] = str(Path(path).parent)
         save_settings(settings)
         if guide:
@@ -2750,7 +2871,7 @@ def main():
             name = core.lesson_filename(job.subject, job.unit, job.period, job.content or lesson.get("title"))
             keep_last(html, guide, name)
             save_history(plan)
-            log_timing(provider.get(), settings["speed"], job.times, len(job.pictures), len(job.chosen(plan)))
+            log_timing(active["provider"], settings["speed"], job.times, len(job.pictures), len(job.chosen(plan)))
             return html, guide, name
 
         def done(result):
@@ -2801,8 +2922,12 @@ def main():
             save_html(example_html(), "내장 예시 수업(교실 분리배출)입니다. AI를 쓰지 않고 바로 만들었어요.", name="예시_교실분리배출")
             return
         if not {"Claude": find_claude, "ChatGPT": find_codex, "Gemini": find_agy}[provider.get()]():
-            messagebox.showinfo(APP, "먼저 선택한 AI 계정을 연결해 주세요.")
+            messagebox.showinfo(APP, "먼저 선택한 AI 계정을 연결해 주세요.\n오른쪽 위의 ‘계정 연결’을 누르면 됩니다.")
             return
+        if connected.get().startswith("○") and not messagebox.askyesno(
+                APP, "%s 계정이 아직 연결되지 않은 것으로 보입니다.\n오른쪽 위의 ‘계정 연결’을 먼저 눌러 로그인해 주세요.\n\n그래도 지금 만들어 볼까요?" % provider.get()):
+            return
+        want_grade, want_sheet, topic = grade.get(), bool(worksheet.get()), request.get().strip()
         profiles = load_profiles()
         flags = {"contrast": "높은 명암 대비" in chosen_supports, "silent": "무음·자막 중심" in chosen_supports,
                  "level": 1 if {"보기 두 개부터", "큰 버튼·두 번 터치"} & set(chosen_supports) else 0}
@@ -2827,11 +2952,10 @@ def main():
                 settings["save_dir"] = out_dir
                 save_settings(settings)
                 unit_label = want_unit and (want_unit + ("단원" if want_unit.isdigit() else ""))
-                topic = request.get().strip()
                 prefs = mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles)
 
                 def work_many():
-                    notes, pictures = read_sources(files, folder)
+                    notes, pictures = read_sources(list(files), folder)
                     for line in SOURCE_NOTES:
                         log(line)
                     made, failed, total = [], [], time.time()
@@ -2841,8 +2965,8 @@ def main():
                         log("── %d차시 (%d/%d) 시작" % (p, k + 1, len(periods)))
                         head = " ".join(x for x in (unit_label, "%d차시" % p) if x)
                         ask_text = "[%s] %s\n%s" % (head, topic, core.period_rule(periods, k))
-                        job = Job(ask, grade.get(), mask_names(ask_text, profiles), profiles_for_ai(profiles), prefs, notes, pictures, flags, log,
-                                  mask_names(must_text, profiles), worksheet.get(), want_writing, want_subject, want_video)
+                        job = Job(ask, want_grade, mask_names(ask_text, profiles), profiles_for_ai(profiles), prefs, notes, pictures, flags, log,
+                                  mask_names(must_text, profiles), want_sheet, want_writing, want_subject, want_video)
                         try:
                             plan = job.plan(load_history())
                             lesson, js, css = job.build(plan, "")
@@ -2861,7 +2985,7 @@ def main():
                                     "맞지 않는 학생은 '다음'으로 넘기거나 위쪽 '도움' 단계를 바꿔 주세요.\n\n" + guide + "\n", encoding="utf-8")
                             keep_last(html, guide, name)
                             save_history(plan)
-                            log_timing(provider.get(), settings["speed"], job.times, len(job.pictures), len(job.chosen(plan)))
+                            log_timing(active["provider"], settings["speed"], job.times, len(job.pictures), len(job.chosen(plan)))
                             made.append(path)
                             log("── %d차시 완성: %s" % (p, path.name))
                         except Cancelled:
@@ -2880,20 +3004,23 @@ def main():
                     status.set("여러 차시 만들기 완료 · %d개 저장" % len(made))
                     notify("여러 차시 수업이 완성됐어요", "%d개를 저장했습니다." % len(made))
                     if made and messagebox.askyesno(APP, text + "\n\n저장한 폴더를 열까요?"):
-                        webbrowser.open(Path(out_dir).as_uri())
+                        try:
+                            os.startfile(out_dir)
+                        except (AttributeError, OSError):
+                            webbrowser.open(Path(out_dir).as_uri())
                     elif not made:
                         messagebox.showinfo(APP, text)
                 busy(work_many, done_many, "%d개 차시를 차례로 만드는 중… (한 차시씩 이어서 만듭니다)" % len(periods))
                 return
 
+        prefs_one = mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles)
+
         def work():
-            notes, pictures = read_sources(files, folder)
+            notes, pictures = read_sources(list(files), folder)
             for line in SOURCE_NOTES:
                 log(line)
-            topic = request.get().strip()
-            job = Job(ask, grade.get(), mask_names((("[%s] " % where) if where else "") + topic, profiles), profiles_for_ai(profiles),
-                      mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles),
-                      notes, pictures, flags, log, mask_names(must_text, profiles), worksheet.get(), want_writing, want_subject, want_video)
+            job = Job(ask, want_grade, mask_names((("[%s] " % where) if where else "") + topic, profiles), profiles_for_ai(profiles), prefs_one,
+                      notes, pictures, flags, log, mask_names(must_text, profiles), want_sheet, want_writing, want_subject, want_video)
             job.unit, job.period, job.content = want_unit, want_period, topic
             holder["job"] = job
             return job.plan(load_history())
@@ -2937,13 +3064,24 @@ def main():
     ttk.Label(foot, text="선택한 자료는 제작 시 연결한 교사의 AI 계정으로 전송됩니다. 학생 이름은 보내지 않습니다.", style="Small.TLabel").pack(
         anchor="w", pady=(8, 0))
 
+    def sweep():
+        """지난 작업이 남긴 임시 그림 폴더(이틀 넘은 것)를 지운다."""
+        try:
+            limit = time.time() - 2 * 86400
+            for old in Path(tempfile.gettempdir()).glob("lessonstudio-*"):
+                if old.is_dir() and old.stat().st_mtime < limit:
+                    shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass
+    threading.Thread(target=sweep, daemon=True).start()
+
     refresh()
     win.update_idletasks()
     if enable_drop(listbox, add_files):
         enable_drop(empty, add_files)
     else:
         hint.configure(text="교과서·PPT·활동지를 넣으세요. 한 차시 분량만 넣으면 더 빨라요.")
-        empty.configure(text="＋\n‘자료 추가’를 눌러 파일을 넣으세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · HWPX · 그림 · TXT")
+        empty.configure(text="＋\n‘자료 추가’를 눌러 파일을 넣으세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · 한글(HWP·HWPX) · 그림 · TXT")
     check_connection()
     poll()
     win.mainloop()
