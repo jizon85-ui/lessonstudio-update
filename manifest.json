@@ -1,12 +1,12 @@
 {
- "version": "2026.12.14.2",
+ "version": "2026.12.14.3",
  "exe": 2,
  "min_exe": 2,
- "notes": "ChatGPT 모델 목록에 GPT-6.3 Astra 추가",
+ "notes": "새로 추가된 모델(GPT-6.3 Astra)을 계정에서 쓸 수 있는지 자동으로 다시 확인",
  "files": {
   "studio.py": {
-   "sha256": "0b71e2b6a94ef14eb77ea8f442ac5d43563e85a11dc28b17ba8135f007bc1130",
-   "size": 165372
+   "sha256": "414576dbb6a5f8ba554530200a160608621c3140f25176c75a4b28382ece7c46",
+   "size": 165586
   },
   "lesson_core.py": {
    "sha256": "a987adcb1c768473418633c3e59179dc61b5f5ce546e9a01ccfcdc5b778171a7",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "eb04f093678072b66c136b28c2331f11227305c5fc017de9c5267111f2f9e2b5",
+   "sha256": "cd3036098d6f66962dc4ba5ed3f626b232dcc86bba8c4771aacdfb03421afb95",
    "size": 37
   }
  }
