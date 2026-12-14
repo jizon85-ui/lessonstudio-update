@@ -1945,7 +1945,9 @@ def main():
     def learn_models(name, who, force=False):
         """로그인한 계정으로 쓸 수 있는 모델을 한 번 알아 둔다(계정이 바뀌면 다시)."""
         saved = (settings.get("models") or {}).get(name) or {}
-        if name in probing or (not force and saved.get("list") and saved.get("who") == who):
+        table = CLAUDE_MODELS if name == "Claude" else GPT_MODELS
+        unchecked = [m for m in table.values() if m and m not in (saved.get("list") or []) and m not in (saved.get("why") or {})]
+        if name in probing or (not force and saved.get("list") and saved.get("who") == who and not unchecked):
             return
         probing.add(name)
         if not busy_since[0]:
