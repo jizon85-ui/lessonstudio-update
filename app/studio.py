@@ -136,7 +136,7 @@ def stage_model(settings, stage):
 
 # ChatGPT(Codex)에서 고를 수 있는 모델. 2026-12 OpenAI 모델 안내 기준. 빈 값은 계정 기본 모델.
 GPT_AUTO = "자동 (계정 기본 모델)"
-GPT_MODELS = {GPT_AUTO: "", "GPT-6.2 Astra (가장 꼼꼼함)": "gpt-6.2-astra", "GPT-6.2 Sol (일반 작업)": "gpt-6.2-sol",
+GPT_MODELS = {GPT_AUTO: "", "GPT-6.3 Astra (가장 꼼꼼함·최신)": "gpt-6.3-astra", "GPT-6.2 Astra (꼼꼼함)": "gpt-6.2-astra", "GPT-6.2 Sol (일반 작업)": "gpt-6.2-sol",
               "GPT-6.1 Terra (빠름)": "gpt-6.1-terra", "GPT-6 Luna (가장 가벼움)": "gpt-6-luna"}
 
 
