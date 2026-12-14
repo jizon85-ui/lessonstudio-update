@@ -1,32 +1,32 @@
 {
- "version": "2026.12.12.1",
+ "version": "2026.12.14.1",
  "exe": 2,
  "min_exe": 2,
- "notes": "수업 화면: 남는 자리만큼 그림·글자 크게, 다시 하기는 풀던 문제부터, 진행 막대를 눌러 원하는 활동으로 이동, 길게 눌러도 메뉴 안 뜸 / 프로그램: 한글(HWP) 자료 넣기, 자료 모두 비우기, 학생 설정 저장 확인, 오류 안내를 쉬운 말로",
+ "notes": "그림 위에 그리기·포스터 활동에서 활동지 그림이 판을 꽉 채워 크게 나오도록 '그리기판'을 새로 넣음",
  "files": {
   "studio.py": {
    "sha256": "41df8ab8e38963ae9305bd85b670b0c2ba8efb68fd30b47bb3e24e100ff8a2f9",
    "size": 165318
   },
   "lesson_core.py": {
-   "sha256": "1f32e4306f20b99c55d9cecda0acc22309dc126fd39e1a2030dacbeeaac23b49",
-   "size": 70844
+   "sha256": "a987adcb1c768473418633c3e59179dc61b5f5ce546e9a01ccfcdc5b778171a7",
+   "size": 71590
   },
   "updater.py": {
    "sha256": "dec561e9c5f15a7ec81ac2b8257a11dabd8d6ac7958e276fe46363a54a7379c2",
    "size": 5201
   },
   "lesson_template.html": {
-   "sha256": "670d1c7bd3a736dbf16b4ee3902d83ee6f103023aad82badd54b9b98101031c1",
-   "size": 73936
+   "sha256": "ed0c47a2e4a532b386b402fd9dd6bff87a6fa3d03c06674ae158548020339aea",
+   "size": 77884
   },
   "example_lesson.json": {
    "sha256": "17546c100bbf8b4b58555a1f6d56de675456cc70593c06aa0696694fe3d78a36",
    "size": 16347
   },
   "teaching.txt": {
-   "sha256": "c860c4b70000045b0fd1f362f6ac52fddb4dba33068e0e6ab17d3fe12deed0a0",
-   "size": 7759
+   "sha256": "ea2eaee06c48e1d81021c2283fcadf2ed6c7cf15ca55ee44ca2046424f29ec5c",
+   "size": 8047
   },
   "pdfpages.ps1": {
    "sha256": "a9fc800fa1a646e35ff8d6ee556d727fc86518824c7bc7ce87bf2821df078816",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "45dc1c1eedb2fb04bbe29bfe19cf7b7a6dd540046ab89c7e04bd47d39a5f3bf1",
+   "sha256": "5b2de120f8ecaf07cc0162e1a75cac1401c191ce59ddc182d945b21b2598ccc6",
    "size": 37
   }
  }

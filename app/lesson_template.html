@@ -139,6 +139,13 @@ button:focus-visible{outline:5px solid #e0902a;outline-offset:2px}
 .review .card{--ah:30vh;font-size:1.05em}.review .arts{display:flex;gap:.3em;justify-content:center;align-items:center;--ah:18vh}.review .arts .art{flex:0 1 auto;min-width:0}
 .bigbtn{font-size:1em;font-weight:800;padding:.4em 1em;background:#245741;color:#fff;border-color:#245741}
 .custom{flex:1;display:flex;flex-direction:column;gap:.5em}
+.custom .scene.board{--sh:64vh}
+.board canvas.bink{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.bwrap{display:flex;flex-direction:column;gap:.4em;align-items:center;width:100%}
+.bside{display:flex;flex-direction:column;gap:.4em;align-items:center;min-width:0}
+@media (orientation:landscape){.bwrap{flex-direction:row;justify-content:center;gap:.8em}.bwrap .scene.board{--sh:74vh;flex:none}.bside{flex:0 1 38%}.bside .row{justify-content:center}}
+.bwrap .tools button,.bwrap .pal button{font-size:.8em}
+
 /* 수학·실험·악기·영상 */
 .objs{display:flex;flex-wrap:wrap;gap:.35em;justify-content:center;align-items:center}
 .group{display:flex;flex-wrap:wrap;gap:.25em;justify-content:center;align-items:center;border:3px dashed #c5d6c8;border-radius:18px;padding:.3em;background:#fff;max-width:100%}
@@ -809,10 +816,45 @@ E.custom=function(s,w,api){
 E.none=function(s,w,api){w.appendChild(el("p","","선생님과 함께 이야기해요."));api.finish();};
 
 /* ---------- 진행 ---------- */
+
+/* 그리기판: 그림이 판을 꽉 채우고 그 위에 붓으로 그린다. 그림판·포스터·꾸미기 활동은 이것을 쓴다 */
+function board(ref,o){
+ o=o||{};
+ var wrap=el("div","bwrap"),sc=scene(ref),cv=el("canvas","bink"),ctx=cv.getContext("2d"),W=1200,H=900,strokes=[],curS=null,tool="brush",thick=true;
+ sc.classList.add("board");
+ var names=o.colors&&o.colors.length?o.colors:["빨강","주황","노랑","초록","파랑","보라","갈색","검정"],col=null,cb=[];
+ var cols=names.map(function(c){return typeof c==="string"?{name:c,hex:PALETTE[c]||"#1e6fd9"}:{name:c.name,hex:c.hex||PALETTE[c.name]||"#1e6fd9"};});col=cols[0];
+ function fit(){var r=parseFloat(sc.style.getPropertyValue("--r"))||1.333;W=r>=1?1200:Math.round(1200*r);H=r>=1?Math.round(1200/r):1200;cv.width=W;cv.height=H;redraw();}
+ function redraw(){ctx.clearRect(0,0,W,H);ctx.lineCap="round";ctx.lineJoin="round";
+  strokes.forEach(function(k){ctx.globalCompositeOperation=k.e?"destination-out":"source-over";ctx.strokeStyle=k.c;ctx.lineWidth=W*k.w;
+   ctx.beginPath();k.p.forEach(function(q,i){if(i)ctx.lineTo(q[0]*W,q[1]*H);else{ctx.moveTo(q[0]*W,q[1]*H);ctx.lineTo(q[0]*W+0.01,q[1]*H);}});ctx.stroke();});
+  ctx.globalCompositeOperation="source-over";}
+ function pos(e){var r=cv.getBoundingClientRect();return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height];}
+ function changed(){if(o.onChange)try{o.onChange(strokes.length);}catch(e){}}
+ cv.addEventListener("pointerdown",function(e){e.preventDefault();curS={e:tool==="erase",c:col.hex,w:tool==="erase"?0.06:thick?0.02:0.008,p:[pos(e)]};strokes.push(curS);
+  try{cv.setPointerCapture(e.pointerId);}catch(_){}redraw();});
+ cv.addEventListener("pointermove",function(e){if(curS){curS.p.push(pos(e));redraw();}});
+ function up(){if(curS){curS=null;changed();}}cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);
+ sc.appendChild(cv);wrap.appendChild(sc);
+ var pal=el("div","row pal"),tools=el("div","row tools"),tb={};
+ cols.forEach(function(c){var b=btn("swatch","",function(){col=c;tool="brush";setT();cb.forEach(function(x){x.setAttribute("aria-pressed",String(x===b));});say(c.name);});
+  b.style.background=c.hex;b.setAttribute("aria-label",c.name);b.appendChild(el("span","",c.name));b.setAttribute("aria-pressed",String(c===col));cb.push(b);pal.appendChild(b);});
+ function setT(){for(var k in tb)tb[k].setAttribute("aria-pressed",String(k===tool));}
+ tb.brush=btn("","🖌 붓",function(){tool="brush";setT();});tb.erase=btn("","◻ 지우개",function(){tool="erase";setT();});
+ var th=btn("","붓 굵게",function(){thick=!thick;th.textContent=thick?"붓 굵게":"붓 가늘게";});
+ tools.appendChild(tb.brush);tools.appendChild(tb.erase);tools.appendChild(th);
+ tools.appendChild(btn("","↶ 한 획 되돌리기",function(){strokes.pop();redraw();changed();}));
+ tools.appendChild(btn("","전체 지우기",function(){strokes=[];redraw();changed();}));
+ setT();var side=el("div","bside");side.appendChild(pal);side.appendChild(tools);wrap.appendChild(side);
+ fit();var inner=sc.querySelector(".art");if(inner)inner.addEventListener("artready",fit);
+ window.addEventListener("resize",redraw);api_cleanup.push(function(){window.removeEventListener("resize",redraw);});
+ return {el:wrap,strokes:function(){return strokes.length;},clear:function(){strokes=[];redraw();changed();}};
+}
+var api_cleanup=cleanups;
 function mkApi(s){
  var i=cur;
  function fin(){finished[i]=1;$("next").classList.add("go");dots();}
- return {level:level,step:s,lesson:L,images:IM,el:el,btn:btn,art:art,scene:scene,card:card,shuffle:mix,placer:placer,say:say,
+ return {level:level,step:s,lesson:L,images:IM,el:el,btn:btn,art:art,scene:scene,board:board,card:card,shuffle:mix,placer:placer,say:say,
   hint:function(m){fb(m,"hint");},note:function(m){fb(m,"note");},clear:function(){fb("");},
   finish:fin,
   done:function(m){fin();m=m||s.praise||"잘했어요!";fb(m,"ok",true);
