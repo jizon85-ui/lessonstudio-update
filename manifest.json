@@ -1,5 +1,5 @@
 {
- "version": "2026.12.22.3",
+ "version": "2026.12.22.4",
  "exe": 2,
  "min_exe": 2,
  "notes": "자동 활동 추천이 과목·단원·학생에 따라 더 다양하게 나옴",
@@ -9,16 +9,16 @@
    "size": 186075
   },
   "lesson_core.py": {
-   "sha256": "dc1de5f573f38c6e55937f053c75af23ed32aff2f2d72928174fa9cdaa797ab8",
-   "size": 85328
+   "sha256": "361632e1872c76a110ae81e367eed1cf3085b488bc9f03c34712b73c3ffc81c9",
+   "size": 85533
   },
   "updater.py": {
    "sha256": "d3de7e3be365e9a22071713c5e3c27067755fb4a1f2e5fdffbbf1c80d9fe8e00",
    "size": 5322
   },
   "lesson_template.html": {
-   "sha256": "ed0c47a2e4a532b386b402fd9dd6bff87a6fa3d03c06674ae158548020339aea",
-   "size": 77884
+   "sha256": "919dfd3008f60a3c5362bdb327f66b04371674eece25a87b3ff3069c7a9e1354",
+   "size": 90715
   },
   "example_lesson.json": {
    "sha256": "17546c100bbf8b4b58555a1f6d56de675456cc70593c06aa0696694fe3d78a36",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "ec7dacef93ff7c6539e148badda6bf5ae0e13401f0970592fb136b8abe2bae27",
+   "sha256": "a6713d042b02e60433d9e5be5089b3f0986a209048765bcff75da54dbea019f4",
    "size": 37
   },
   "art_library.json": {
