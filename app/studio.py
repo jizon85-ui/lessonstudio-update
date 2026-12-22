@@ -124,7 +124,14 @@ def load_settings():
 
 
 def save_settings(data):
-    (ROOT / "settings.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    """설정을 저장한다. 디스크 문제로 저장하지 못해도 하던 일은 계속한다(다른 프로그램이 읽는 중이어도 깨지지 않게 바꿔치기)."""
+    try:
+        tmp = ROOT / "settings.json.tmp"
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, ROOT / "settings.json")
+        return True
+    except OSError:
+        return False
 
 
 def stage_model(settings, stage):
@@ -566,9 +573,29 @@ def _read_sources(files, folder, now):
     return text, pictures
 
 
+SHRUNK = {}     # 줄여 둔 그림(같은 그림을 활동안·수업 제작·여러 차시에서 다시 줄이지 않게)
+SHRUNK_ROOM = 120 * 1024 * 1024
+
+
 def shrink(path, max_px, quality=82):
-    """그림을 줄여 (바이트, MIME)으로 돌려준다. Pillow가 없으면 원본 그대로."""
+    """그림을 줄여 (바이트, MIME)으로 돌려준다. Pillow가 없으면 원본 그대로. 한 번 줄인 결과는 기억해 둔다."""
     path = Path(path)
+    try:
+        st = path.stat()
+        key = (str(path), st.st_mtime_ns, st.st_size, max_px, quality)
+    except OSError:
+        key = None
+    if key in SHRUNK:
+        return SHRUNK[key]
+    out = _shrink(path, max_px, quality)
+    if key:
+        if sum(len(v[0]) for v in SHRUNK.values()) + len(out[0]) > SHRUNK_ROOM:
+            SHRUNK.clear()
+        SHRUNK[key] = out
+    return out
+
+
+def _shrink(path, max_px, quality):
     raw = path.read_bytes()
     mime = mimetypes.guess_type(path.name)[0] or "image/png"
     if Image is None:
@@ -1177,7 +1204,7 @@ def ask_gemini(system, text, images, model, effort, progress=None, cancel=None, 
     """Gemini(Google Antigravity CLI). 지시문과 그림을 작업 폴더에 두고 읽게 한다. 응답은 끝난 뒤에 한꺼번에 받는다."""
     cli = find_agy()
     if not cli:
-        raise RuntimeError("Gemini 연결 도구가 필요합니다. 첫 화면의 ‘계정 연결’을 누르면 설치할 수 있어요.")
+        raise RuntimeError("Gemini 연결 도구가 필요합니다. 오른쪽 위의 ‘계정 연결’을 누르면 설치할 수 있어요.")
     with tempfile.TemporaryDirectory() as tmp:
         lines = [system, "", text]
         if images:
@@ -1271,7 +1298,7 @@ def ask_claude(system, text, images, model, effort, progress=None, cancel=None, 
     """claude -p 를 스트리밍으로 호출해 응답 글을 돌려준다."""
     cli = find_claude()
     if not cli:
-        raise RuntimeError("Claude 연결 도구가 필요합니다. 첫 화면의 ‘선택한 계정 연결’을 누르면 설치할 수 있어요.")
+        raise RuntimeError("Claude 연결 도구가 필요합니다. 오른쪽 위의 ‘계정 연결’을 누르면 설치할 수 있어요.")
     content = [{"type": "text", "text": text}]
     for im in images or []:
         content.append({"type": "text", "text": "그림 %d = %s" % (im["n"], im["label"])})
@@ -1358,7 +1385,7 @@ def ask_codex(system, text, images, model, effort, progress=None, cancel=None, t
     """ChatGPT(Codex CLI). 응답 전체가 끝난 뒤에 결과를 받는다."""
     cli = find_codex()
     if not cli:
-        raise RuntimeError("ChatGPT 연결 도구가 필요합니다. 첫 화면의 ‘선택한 계정 연결’을 누르면 설치할 수 있어요.")
+        raise RuntimeError("ChatGPT 연결 도구가 필요합니다. 오른쪽 위의 ‘계정 연결’을 누르면 설치할 수 있어요.")
     with tempfile.TemporaryDirectory() as tmp:
         cmd = cli + ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-c", 'forced_login_method="chatgpt"']
         if model:
@@ -1450,7 +1477,9 @@ class Job:
             if plan.get("error"):
                 raise RuntimeError("자료가 더 필요합니다: " + str(plan["error"]))
             return plan
-        raise RuntimeError("AI 결과 형식 검증 실패: " + str(last))
+        raise RuntimeError("AI가 보낸 활동안을 읽지 못했습니다(약속한 형식과 다르게 답했어요).\n"
+                           "한 번 더 눌러 다시 만들어 주세요. 계속 그러면 ‘설정’에서 빠르기를 ‘균형’으로 올리거나 다른 AI로 바꿔 보세요.\n\n"
+                           "(자세한 내용: %s)" % last)
 
     def chosen(self, plan):
         """수업 제작 단계에 보낼 그림: 활동안이 고른 것만. 없으면 앞에서부터 몇 장."""
@@ -1498,7 +1527,8 @@ class Job:
                 core.drop_steps(lesson, [i for i, _ in bad])
                 self.report.append("끝내 고치지 못한 단계 제외: " + ", ".join(titles))
         if len(lesson["steps"]) < 3:
-            raise RuntimeError("AI 결과 형식 검증 실패: 쓸 수 있는 단계가 너무 적습니다. 다시 시도해 주세요.")
+            raise RuntimeError("AI가 만든 수업에서 쓸 수 있는 단계가 너무 적어 수업을 완성하지 못했습니다.\n"
+                               "‘이 내용으로 수업 완성’을 한 번 더 눌러 주세요. 계속 그러면 ‘설정’에서 빠르기를 ‘균형’으로 올려 보세요.")
         self.report += fixes
         js, css = {}, parts["SIGNATURE_CSS"]
         codes = core.custom_codes(parts)
@@ -1556,14 +1586,159 @@ def load_history():
 
 def save_history(plan):
     data = load_history() + [{"도입": plan.get("intro", ""), "대표 활동": plan.get("signature", "")}]
-    (ROOT / "recent-actions.json").write_text(json.dumps(data[-5:], ensure_ascii=False), encoding="utf8")
+    try:
+        (ROOT / "recent-actions.json").write_text(json.dumps(data[-5:], ensure_ascii=False), encoding="utf8")
+    except OSError:
+        pass
 
 
 def log_timing(provider, speed, times, pictures, sent):
     line = "%s\t%s\t%s\t그림 %d→%d장\t%s\n" % (time.strftime("%Y-%m-%d %H:%M"), provider, speed, pictures, sent,
                                              "\t".join("%s %d초" % (k, round(v)) for k, v in times.items()))
-    with open(ROOT / "timing.log", "a", encoding="utf-8") as f:
-        f.write(line)
+    try:
+        with open(ROOT / "timing.log", "a", encoding="utf-8") as f:
+            f.write(line)
+    except OSError:
+        pass
+
+
+PLAN_LABELS = (("꼭 반영할 내용", "must"), ("목표", "goal"), ("도입", "intro"), ("대표 활동", "signature"), ("정리", "review"),
+               ("퀴즈", "quiz"), ("참여 지원", "supports"), ("자료", "sources"))
+PLAN_EDIT_NOTE = ("교사가 활동안을 직접 고쳤다. 위 ‘교사가 확인한 활동안’이 교사가 고친 최종본이다. "
+                  "전개 활동의 수·순서·내용, 목표·도입·정리·퀴즈를 그 활동안 그대로 만든다. 교사가 뺀 활동을 되살리지 않는다.")
+
+
+def plan_from_text(text, plan):
+    """교사가 화면에서 고친 활동안 글을 다시 활동안으로 바꾼다. 읽을 수 없으면 쉬운 말의 ValueError.
+
+    글 모양은 core.plan_text가 만든 것: ‘목표: …’, ‘전개’ 아래 ‘1. (대상) 활동 [종류]’와 ‘↳ 맞춤 설명’, ‘정리: …’ 들.
+    줄을 지우면 그 활동이 빠지고, 순서를 바꾸거나 새 줄을 적으면 그대로 반영된다.
+    """
+    labels = dict(PLAN_LABELS)
+    engines = {v: k for k, v in core.ENGINE_NAMES.items()}
+    old = {a.get("do", ""): a for a in plan.get("activities") or []}
+    new = {k: "" for k in labels.values()}
+    acts, where = [], None
+    has_head = bool(re.search(r"(?m)^\s*전개\s*:?\s*$", text))
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if re.match(r"^전개\s*:?$", line):
+            where = "acts"
+            continue
+        if line.startswith("수업에 쓸 그림"):
+            where = None
+            continue
+        m = re.match(r"^([가-힣 ]{2,8}?)\s*[:：]\s*(.*)$", line)
+        if m and m.group(1).strip() in labels:
+            where = labels[m.group(1).strip()]
+            new[where] = m.group(2).strip()
+            continue
+        m = re.match(r"^(\d{1,2})\s*[.)]\s*(.+)$", line)
+        if m and (where == "acts" or not has_head):
+            body, who, tag = m.group(2).strip(), "", ""
+            t = re.search(r"\s*\[([^\[\]]+)\]\s*$", body)
+            if t and t.group(1).strip() in engines:
+                tag, body = engines[t.group(1).strip()], body[:t.start()].strip()
+            w = re.match(r"^\(([^()]{1,60})\)\s*(.+)$", body)
+            if w:
+                who, body = w.group(1).strip(), w.group(2).strip()
+            if body:
+                base = old.get(body, {})
+                acts.append({"engine": tag or base.get("engine", ""), "do": body, "for": who, "role": base.get("role", ""), "fit": ""})
+                where = "acts"
+            continue
+        if line.startswith("↳") and where == "acts" and acts:
+            acts[-1]["fit"] = line.lstrip("↳ ").strip()
+        elif where == "acts" and acts:
+            acts[-1]["do"] += " " + line
+        elif where in new:
+            new[where] = (new[where] + " " + line).strip()
+    if len(acts) < 3:
+        raise ValueError("전개 활동이 3개 이상 있어야 합니다. 활동은 ‘1. 활동 내용’처럼 번호로 시작하는 줄로 적어 주세요.")
+    if len(acts) > core.MAX_ACTS:
+        raise ValueError("전개 활동은 %d개까지 넣을 수 있습니다. 지금 %d개예요. 몇 개를 지워 주세요." % (core.MAX_ACTS, len(acts)))
+    if not new["goal"]:
+        raise ValueError("‘목표: …’ 줄이 필요합니다.")
+    out = dict(plan)
+    out.update(new)
+    out["activities"] = acts
+    return out
+
+
+def archive_dir():
+    return ROOT / "lessons"
+
+
+def archive_add(html, guide, name, keep=15):
+    """만든 수업을 보관함에 넣는다(최근 keep개). 저장 창을 닫았거나 파일을 잃어버려도 다시 꺼낼 수 있게."""
+    try:
+        folder = archive_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = time.strftime("%Y%m%d-%H%M%S") + "_" + (re.sub(r'[\\/:*?"<>|\r\n]+', " ", name or "수업").strip()[:80] or "수업")
+        n, base = 2, stem
+        while (folder / (stem + ".html")).exists():
+            stem, n = "%s (%d)" % (base, n), n + 1
+        (folder / (stem + ".html")).write_text(html, encoding="utf-8")
+        if guide:
+            (folder / (stem + ".txt")).write_text(guide, encoding="utf-8")
+        for old in sorted(folder.glob("*.html"), reverse=True)[keep:]:
+            old.unlink(missing_ok=True)
+            old.with_suffix(".txt").unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def archive_list():
+    """[(보여 줄 글, 수업 이름, html 경로)] 최신이 위."""
+    out = []
+    try:
+        for f in sorted(archive_dir().glob("*.html"), reverse=True):
+            m = re.match(r"^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)\d\d_(.*)$", f.stem)
+            if m:
+                out.append(("%s월 %s일 %s:%s  ·  %s" % (m.group(2).lstrip("0"), m.group(3).lstrip("0"), m.group(4), m.group(5), m.group(6)),
+                            m.group(6), f))
+    except OSError:
+        pass
+    return out
+
+
+def restart_app():
+    """수업공방을 새로 띄운다(받아 둔 새 버전을 바로 쓰려고). 띄웠으면 True."""
+    bundled = os.getenv("LESSONSTUDIO_BUNDLED") or ""
+    run = Path(bundled) / "run.pyw"
+    if not bundled or not run.is_file():
+        return False
+    try:
+        subprocess.Popen([sys.executable, "-s", str(run)], cwd=str(run.parent.parent), close_fds=True)
+        return True
+    except OSError:
+        return False
+
+
+def open_folder(path):
+    try:
+        os.startfile(str(path))
+    except (AttributeError, OSError):
+        webbrowser.open(Path(path).as_uri())
+
+
+def usual_time(provider, speed, key):
+    """이 AI·빠르기로 지난 몇 번 이 단계(활동안/수업 제작)에 걸린 시간의 평균(초). 기록이 없으면 0."""
+    found = []
+    try:
+        for row in (ROOT / "timing.log").read_text(encoding="utf-8").splitlines()[-40:]:
+            cells = row.split("\t")
+            if len(cells) > 4 and cells[1] == provider and cells[2] == speed:
+                for c in cells[4:]:
+                    m = re.match(r"^(.+) (\d+)초$", c)
+                    if m and m.group(1) == key:
+                        found.append(int(m.group(2)))
+    except OSError:
+        pass
+    found = found[-3:]
+    return sum(found) / len(found) if found else 0
 
 
 def clock(seconds):
@@ -1864,10 +2039,12 @@ def main():
         bar.stop()
         bar.configure(mode="determinate", value=0)
         detail.set("")
+        elapsed.set("")
+        usual_note[0] = ""
         for w in widgets:
             w.state(["!disabled"])
         cancel_button.state(["disabled"])
-        if not (ROOT / "last_lesson.html").exists():
+        if not archive_list():
             last_button.state(["disabled"])
 
     def poll():
@@ -1878,6 +2055,8 @@ def main():
                     status.set(value)
                 elif kind == "detail":
                     detail.set(value)
+                elif kind == "usual":
+                    usual_note[0] = value
                 elif kind == "conn":
                     if value[0] == provider.get():
                         connected.set(("● 연결됨" + (" · " + value[2] if len(value) > 2 and value[2] else "")) if value[1] else "○ 계정 연결 필요")
@@ -1914,12 +2093,24 @@ def main():
                         if not busy_since[0]:
                             status.set("이 계정으로 쓸 수 있는 %s 모델: %s  (설정에서 고를 수 있어요)" % (name, ", ".join(labels)))
                 elif kind == "update":
+                    value = value or {}
                     if value.get("ready"):
                         update_note.set("새 버전 %s 받음 · 수업공방을 다시 열면 적용됩니다." % value["ready"])
-                        status.set("새 버전을 받았습니다. 수업공방을 닫았다가 다시 열면 적용됩니다."
-                                   + ((" 바뀐 점: " + value["notes"]) if value.get("notes") else ""))
+                        restart_button.pack(side="right", padx=(0, 10))
+                        if not busy_since[0]:
+                            status.set("새 버전을 받았습니다. 수업공방을 닫았다가 다시 열면 적용됩니다."
+                                       + ((" 바뀐 점: " + value["notes"]) if value.get("notes") else ""))
                     if value.get("notice"):
                         messagebox.showinfo(APP, value["notice"])
+                    if func == "manual":        # 설정에서 직접 확인했을 때만 결과를 창으로 알린다
+                        if value.get("ready"):
+                            messagebox.showinfo(APP, "새 버전 %s을(를) 받았습니다.\n아래쪽 ‘지금 다시 열어 새 버전 쓰기’를 누르거나 수업공방을 닫았다가 열면 적용됩니다.%s"
+                                                % (value["ready"], ("\n\n바뀐 점: " + value["notes"]) if value.get("notes") else ""))
+                        elif value.get("failed"):
+                            messagebox.showinfo(APP, "새 버전을 확인하지 못했습니다. 인터넷 연결을 확인하고 잠시 뒤 다시 해 주세요.\n"
+                                                     "(학교 인터넷이 github 주소를 막고 있으면 확인할 수 없습니다)")
+                        elif not value.get("notice"):
+                            messagebox.showinfo(APP, "지금 쓰는 버전(%s)이 가장 새 버전입니다." % VERSION)
                 elif kind == "done":
                     idle()
                     func(value)
@@ -1933,7 +2124,7 @@ def main():
         except queue.Empty:
             pass
         if busy_since[0]:
-            elapsed.set(clock(time.time() - busy_since[0]))
+            elapsed.set(clock(time.time() - busy_since[0]) + " 지남" + ((" · " + usual_note[0]) if usual_note[0] else ""))
         win.after(150, poll)
 
     def log(msg):
@@ -1941,6 +2132,7 @@ def main():
 
     probing = set()
     free_told = {}
+    usual_note = [""]
 
     def learn_models(name, who, force=False):
         """로그인한 계정으로 쓸 수 있는 모델을 한 번 알아 둔다(계정이 바뀌면 다시)."""
@@ -2011,8 +2203,10 @@ def main():
                 raise RuntimeError("Gemini 모델 목록을 읽지 못했어요. 계정 연결에서 Google 로그인을 완료한 뒤 다시 시도하세요.")
             chosen = settings.get("gemini_model") or ""
             model = chosen if chosen in gemini_cache else gemini_pick(gemini_cache, gemini_wants_pro(model, "build" if stage == "build" else "plan", settings["speed"]))
-        used_models[{"plan": "활동안", "fix": "부분 보정"}.get(stage, "수업 제작")] = "%s %s · 생각 깊이 %s" % (
-            who, model or "계정 기본 모델", EFFORT_KO.get(effort, effort))
+        key = {"plan": "활동안", "fix": "부분 보정"}.get(stage, "수업 제작")
+        used_models[key] = "%s %s · 생각 깊이 %s" % (who, model or "계정 기본 모델", EFFORT_KO.get(effort, effort))
+        usual = usual_time(who, settings["speed"], key) if stage != "fix" else 0
+        events.put(("usual", None, ("%s 단계는 지난번에 약 %s 걸렸어요" % (key, clock(max(usual, 5)))) if usual else ""))
         return func(system, text, images, model, effort, progress, cancel, limit, min(limit, 300))
 
     # --- 계정 연결
@@ -2182,12 +2376,27 @@ def main():
                 settings["timeout_min"] = min(60, max(3, int(minutes.get())))
             except ValueError:
                 settings["timeout_min"] = 15
+            settings["auto_update"] = bool(auto.get())
             save_settings(settings)
             d.destroy()
-        ttk.Button(d, text="완료", command=ok).grid(row=6, column=1, sticky="e")
+        auto = tk.BooleanVar(value=bool(settings.get("auto_update", True)))
+        ttk.Separator(d, orient="horizontal").grid(row=7, column=0, columnspan=2, sticky="we", pady=(12, 8))
+        ttk.Checkbutton(d, text="새 버전이 나오면 자동으로 받기 (지금 버전 %s)" % VERSION, variable=auto).grid(row=8, column=0, columnspan=2, sticky="w")
+        fr = ttk.Frame(d)
+        fr.grid(row=9, column=0, columnspan=2, sticky="we", pady=(8, 0))
+
+        def check_now():
+            status.set("새 버전이 있는지 확인하는 중…")
+            check_button.configure(text="확인하는 중… (곧 알려 드려요)")
+            check_button.state(["disabled"])
+            threading.Thread(target=check_update, args=("manual",), daemon=True).start()
+        check_button = ttk.Button(fr, text="새 버전 확인", command=check_now)
+        check_button.pack(side="left")
+        ttk.Button(fr, text="문제 기록 폴더 열기", command=lambda: open_folder(ROOT)).pack(side="left", padx=6)
+        ttk.Button(fr, text="완료", command=ok).pack(side="right")
         adapt(d, 1)
 
-    button(top, "설정", speed_dialog).pack(side="right")
+    button(top, "설정", speed_dialog, width=0).pack(side="right")
     def logout():
         name = provider.get()
         if not messagebox.askyesno(APP, "%s 계정에서 로그아웃할까요?\n\n로그아웃한 뒤 ‘계정 연결’을 누르면 다른 계정으로 로그인할 수 있습니다.\n"
@@ -2211,22 +2420,22 @@ def main():
                 login()
         busy(lambda: logout_account(name), done, "로그아웃하는 중…")
 
-    logout_button = button(top, "로그아웃", logout)
-    logout_button.pack(side="right")
-    button(top, "계정 연결", login).pack(side="right", padx=8)
-    conn_label = ttk.Label(top, textvariable=connected, style="On.TLabel")
-    conn_label.pack(side="right", padx=(4, 6))
+    logout_button = button(top, "로그아웃", logout, width=0)
+    logout_button.pack(side="right", padx=(0, 6))
+    button(top, "계정 연결", login, width=0).pack(side="right", padx=6)
     for name in ("Gemini", "ChatGPT", "Claude"):
         ttk.Radiobutton(top, text=name, value=name, variable=provider, style="Seg.TRadiobutton", command=check_connection).pack(side="right", padx=2)
     status_label = ttk.Label(body, textvariable=status, style="Sub.TLabel", wraplength=880, justify="left")
     status_label.pack(anchor="w", fill="x", pady=(6, 6))
     wrap_now = [880]
+    wrap_labels = [status_label]
 
     def rewrap(e):
         want = max(240, e.width - 60)
         if e.widget is body and abs(want - wrap_now[0]) > 24:   # 크기가 눈에 띄게 바뀔 때만 다시 줄바꿈
             wrap_now[0] = want
-            status_label.configure(wraplength=want)
+            for w in wrap_labels:
+                w.configure(wraplength=want)
     body.bind("<Configure>", rewrap)
 
     # --- 화면 전환(탭): 수업 만들기 / 활동안
@@ -2240,6 +2449,8 @@ def main():
     tab_plan.state(["disabled"])
     tab_note = tk.StringVar(value="활동안은 미리 보기를 누르면 여기에 생겨요.")
     ttk.Label(tabs, textvariable=tab_note, style="Small.TLabel").pack(side="left", padx=10)
+    conn_label = ttk.Label(tabs, textvariable=connected, style="On.TLabel")
+    conn_label.pack(side="right", padx=(4, 2))
 
     foot = ttk.Frame(body)
     foot.pack(side="bottom", fill="x", pady=(8, 0))
@@ -2486,13 +2697,14 @@ def main():
     ttk.Combobox(row, textvariable=subject, values=[core.SUBJECT_AUTO] + list(core.SUBJECTS)).grid(row=0, column=1, sticky="we", padx=(10, 0))
     ttk.Label(row, text="대상 학년", style="Card.TLabel").grid(row=1, column=0, sticky="w", pady=(8, 0))
     grade = tk.StringVar(value=settings.get("grade") or "초6")
-    line = tk.Frame(row, background=THEME["card"])
-    line.grid(row=1, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
-    ttk.Combobox(line, textvariable=grade, values=GRADES, width=7).pack(side="left")
+    ttk.Combobox(row, textvariable=grade, values=GRADES, width=7).grid(row=1, column=1, sticky="w", padx=(10, 0), pady=(8, 0))
+    ttk.Label(row, text="단원 · 차시", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=(8, 0))
+    line = tk.Frame(row, background=THEME["card"])      # 학년과 한 줄에 두면 창이 좁을 때 ‘차시’가 잘려서 줄을 나눴다
+    line.grid(row=2, column=1, sticky="w", padx=(10, 0), pady=(8, 0))
     unit, period = tk.StringVar(value=settings.get("unit") or ""), tk.StringVar()
-    ttk.Entry(line, textvariable=unit, width=5).pack(side="left", padx=(12, 2))
+    ttk.Entry(line, textvariable=unit, width=4).pack(side="left", padx=(0, 2))
     ttk.Label(line, text="단원", style="Card.TLabel").pack(side="left")
-    ttk.Entry(line, textvariable=period, width=5).pack(side="left", padx=(10, 2))
+    ttk.Entry(line, textvariable=period, width=5).pack(side="left", padx=(8, 2))
     ttk.Label(line, text="차시", style="Card.TLabel").pack(side="left")
     name_hint = tk.StringVar()
 
@@ -2504,14 +2716,24 @@ def main():
         else:
             name_hint.set("파일 이름: " + core.lesson_filename(subject.get(), unit.get(), period.get(), request.get() or "내용")
                           + ".html   · 차시에 5-7처럼 적으면 여러 차시를 한 번에 만들어요")
-    ttk.Label(row, text="주제·내용 (선택)", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=(8, 0))
+    ttk.Label(row, text="주제·내용 (선택)", style="Card.TLabel").grid(row=3, column=0, sticky="w", pady=(8, 0))
     request = tk.StringVar()
-    ttk.Entry(row, textvariable=request).grid(row=2, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
-    ttk.Label(row, text="영상 주소 (선택)", style="Card.TLabel").grid(row=3, column=0, sticky="w", pady=(8, 0))
+    ttk.Entry(row, textvariable=request).grid(row=3, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
+    ttk.Label(row, text="영상 주소 (선택)", style="Card.TLabel").grid(row=4, column=0, sticky="w", pady=(8, 0))
     video = tk.StringVar()
-    ttk.Entry(row, textvariable=video).grid(row=3, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
-    ttk.Label(row, text="https 주소를 넣으면 ‘영상 보기’ 단계가 생겨요(볼 때 인터넷 필요).", style="Card.Small.TLabel", justify="left").grid(row=4, column=0, columnspan=2, sticky="w", pady=(2, 0))
-    ttk.Label(row, textvariable=name_hint, style="Card.Small.TLabel", justify="left").grid(row=5, column=0, columnspan=2, sticky="w", pady=(2, 0))
+    ttk.Entry(row, textvariable=video).grid(row=4, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
+    hints = [ttk.Label(row, text="https 주소를 넣으면 ‘영상 보기’ 단계가 생겨요(볼 때 인터넷 필요).", style="Card.Small.TLabel", justify="left"),
+             ttk.Label(row, textvariable=name_hint, style="Card.Small.TLabel", justify="left")]
+    for i, h in enumerate(hints):
+        h.grid(row=5 + i, column=0, columnspan=2, sticky="w", pady=(2, 0))
+    hint_wrap = [0]
+
+    def wrap_hints(e, row=row):
+        if e.widget is row and abs(e.width - hint_wrap[0]) > 12:
+            hint_wrap[0] = e.width
+            for h in hints:
+                h.configure(wraplength=max(160, e.width - 4))
+    row.bind("<Configure>", wrap_hints)
     for v in (subject, unit, period, request):
         v.trace_add("write", show_name)
     show_name()
@@ -2769,14 +2991,14 @@ def main():
         path = filedialog.asksaveasfilename(title="수업 파일", defaultextension=".html", initialfile=(name or "수업") + ".html",
                                             filetypes=[("수업 파일", "*.html")], **({"initialdir": folder} if folder and os.path.isdir(folder) else {}))
         if not path:
-            status.set("저장하지 않았습니다. 만든 수업은 보관해 두었으니 아래 ‘마지막 수업 다시 저장’으로 언제든 저장할 수 있어요.")
+            status.set("저장하지 않았습니다. 만든 수업은 보관해 두었으니 아래 ‘만든 수업 보관함’에서 언제든 다시 저장할 수 있어요.")
             return
         try:
             Path(path).write_text(html, encoding="utf-8")
         except OSError as exc:
             messagebox.showerror(APP, "이 위치에 저장하지 못했습니다. 다른 폴더(예: 바탕 화면, 문서)를 골라 주세요.\n\n%s\n\n"
-                                      "만든 수업은 보관해 두었으니 ‘마지막 수업 다시 저장’을 누르면 다시 저장할 수 있어요." % exc)
-            status.set("저장하지 못했습니다. ‘마지막 수업 다시 저장’으로 다른 곳에 저장해 주세요.")
+                                      "만든 수업은 보관해 두었으니 ‘만든 수업 보관함’에서 다시 저장할 수 있어요." % exc)
+            status.set("저장하지 못했습니다. ‘만든 수업 보관함’에서 다른 곳에 저장해 주세요.")
             return
         settings["save_dir"] = str(Path(path).parent)
         save_settings(settings)
@@ -2823,20 +3045,92 @@ def main():
             LAST_NAME.write_text(name or "", encoding="utf-8")
         except OSError:
             pass
+        archive_add(html, guide, name)
 
-    def save_last():
-        try:
-            html = LAST_HTML.read_text(encoding="utf-8")
-            guide = LAST_GUIDE.read_text(encoding="utf-8") if LAST_GUIDE.exists() else ""
-            name = LAST_NAME.read_text(encoding="utf-8").strip() if LAST_NAME.exists() else ""
-        except OSError:
-            messagebox.showinfo(APP, "보관된 수업이 없습니다.")
+    def archive_dialog():
+        """최근에 만든 수업 목록. 저장 창을 닫았거나 파일을 잃어버렸을 때 다시 꺼낸다."""
+        items = archive_list()
+        if not items:
+            messagebox.showinfo(APP, "보관된 수업이 없습니다.\n수업을 만들면 최근 15개가 여기에 자동으로 보관됩니다.")
             return
-        save_html(html, "마지막으로 만든 수업입니다.", guide, name)
+        d = tk.Toplevel(win)
+        d.title("만든 수업 보관함")
+        fit(d, 680, 440)
+        d.configure(background=BG, padx=14, pady=12)
+        d.transient(win)
+        d.grab_set()
+        ttk.Label(d, text="최근에 만든 수업입니다(최대 15개, 이 PC에만 보관). 저장 창을 닫았거나 파일을 잃어버렸을 때 여기서 다시 꺼낼 수 있어요.",
+                  style="Small.TLabel", justify="left", wraplength=int(640 * zoom)).pack(anchor="w")
+        row = ttk.Frame(d)
+        row.pack(side="bottom", fill="x", pady=(8, 0))
+        lb = tk.Listbox(d, font=("맑은 고딕", 11), exportselection=False, activestyle="none", relief="flat", borderwidth=6,
+                        highlightthickness=1, highlightbackground=THEME["line"], selectbackground=THEME["soft_hover"],
+                        selectforeground=THEME["ink"])
+        lb.pack(fill="both", expand=True, pady=(8, 0))
+
+        def fill():
+            items[:] = archive_list()
+            lb.delete(0, "end")
+            for text, _, _ in items:
+                lb.insert("end", text)
+            if items:
+                lb.selection_set(0)
+
+        def picked():
+            sel = lb.curselection()
+            return items[sel[0]] if sel else None
+
+        def save():
+            it = picked()
+            if not it:
+                return
+            try:
+                html = it[2].read_text(encoding="utf-8")
+                guide = it[2].with_suffix(".txt").read_text(encoding="utf-8") if it[2].with_suffix(".txt").exists() else ""
+            except OSError as exc:
+                messagebox.showinfo(APP, "보관된 수업을 읽지 못했습니다.\n%s" % exc, parent=d)
+                return
+            d.destroy()
+            save_html(html, "보관함에서 꺼낸 수업입니다.", guide, it[1])
+
+        def view(*_):
+            it = picked()
+            if it:
+                webbrowser.open(it[2].as_uri())
+
+        def remove():
+            it = picked()
+            if it and messagebox.askyesno(APP, "보관함에서 이 수업을 지울까요?\n(따로 저장해 둔 수업 파일은 지워지지 않습니다)\n\n" + it[0], parent=d):
+                for f in (it[2], it[2].with_suffix(".txt")):
+                    try:
+                        f.unlink()
+                    except OSError:
+                        pass
+                fill()
+                if not items:
+                    last_button.state(["disabled"])
+                    d.destroy()
+        ttk.Button(row, text="다른 곳에 저장", command=save).pack(side="left")
+        ttk.Button(row, text="열어 보기", command=view).pack(side="left", padx=6)
+        ttk.Button(row, text="보관함에서 지우기", command=remove).pack(side="left")
+        ttk.Button(row, text="닫기", command=d.destroy).pack(side="right")
+        lb.bind("<Double-Button-1>", view)
+        fill()
+
+    if LAST_HTML.exists() and not archive_list():     # 예전 버전에서 보관해 둔 마지막 수업을 보관함으로 옮긴다
+        try:
+            archive_add(LAST_HTML.read_text(encoding="utf-8"), LAST_GUIDE.read_text(encoding="utf-8") if LAST_GUIDE.exists() else "",
+                        LAST_NAME.read_text(encoding="utf-8").strip() if LAST_NAME.exists() else "")
+        except OSError:
+            pass
 
     # --- 활동안 화면(탭). 다른 탭으로 가도 내용이 남아 있다.
     current = {}
-    ttk.Label(plan_page, text="완성 전 활동안입니다. ‘① 수업 만들기’로 돌아가도 이 내용은 그대로 남아 있어요.", style="Small.TLabel").pack(anchor="w")
+    plan_hint = ttk.Label(plan_page, style="Small.TLabel", justify="left", wraplength=880,
+                          text="완성 전 활동안입니다. 아래 글을 바로 고칠 수 있어요: 줄을 지우면 그 활동이 빠지고, 글을 고치거나 줄 순서를 바꾸면 그대로 반영됩니다. "
+                               "‘① 수업 만들기’로 돌아가도 이 내용은 남아 있어요.")
+    plan_hint.pack(anchor="w")
+    wrap_labels.append(plan_hint)
     lower = ttk.Frame(plan_page)
     lower.pack(side="bottom", fill="x")
     upper = ttk.Frame(plan_page)
@@ -2844,30 +3138,46 @@ def main():
     plan_bar = ttk.Scrollbar(upper, orient="vertical")
     plan_bar.pack(side="right", fill="y")
     plan_box = tk.Text(upper, wrap="word", font=("맑은 고딕", 11), height=5, padx=12, pady=10, yscrollcommand=plan_bar.set,
-                       relief="solid", borderwidth=1, highlightthickness=0, background="white")
+                       relief="solid", borderwidth=1, highlightthickness=0, background="white", undo=True, maxundo=200)
     plan_box.pack(side="left", fill="both", expand=True)
     plan_bar.configure(command=plan_box.yview)
     plan_box.configure(state="disabled")
-    ttk.Label(lower, text="원하는 수정 한 가지 선택 · 직접 입력도 가능").pack(anchor="w", pady=(8, 2))
-    pick = tk.StringVar(value=REVISIONS[0])
+    ttk.Label(lower, text="더 바라는 점 (여러 개 고를 수 있어요 · 아래 칸에 직접 적어도 됩니다)").pack(anchor="w", pady=(8, 2))
+    picks = {}
     grid = ttk.Frame(lower)
     grid.pack(fill="x")
-    for i, r in enumerate(REVISIONS):
+    for i, r in enumerate(REVISIONS[1:]):
         grid.columnconfigure(i % 2, weight=1)
-        ttk.Radiobutton(grid, text=r, value=r, variable=pick).grid(row=i // 2, column=i % 2, sticky="w", padx=4, pady=2)
+        picks[r] = tk.BooleanVar(value=False)
+        ttk.Checkbutton(grid, text=r, variable=picks[r]).grid(row=i // 2, column=i % 2, sticky="w", padx=4, pady=2)
     typed = tk.StringVar()
     ttk.Entry(lower, textvariable=typed).pack(fill="x", pady=6)
+
+    def plan_edited():
+        return plan_box.get("1.0", "end").strip() != (current.get("shown") or "").strip()
 
     def go():
         job, plan = current.get("job"), current.get("plan")
         if not plan:
             return
-        feedback = typed.get().strip() or ("" if pick.get() == REVISIONS[0] else pick.get())
-        job.report = []
+        profiles = load_profiles()
+        edited = plan_edited()
+        if edited:      # 교사가 활동안 글을 직접 고쳤으면 그 글을 활동안으로 쓴다
+            try:
+                plan = plan_from_text(mask_names(plan_box.get("1.0", "end"), profiles), plan)
+            except ValueError as exc:
+                messagebox.showinfo(APP, "고친 활동안을 읽지 못했습니다.\n\n%s\n\n"
+                                         "고치기 어려우면 ‘처음 활동안으로 되돌리기’를 눌러 원래 글로 돌아갈 수 있어요." % exc)
+                return
+        wishes = [r for r, v in picks.items() if v.get()] + ([typed.get().strip()] if typed.get().strip() else [])
+        feedback = " / ".join(wishes)
+        if edited:
+            feedback = PLAN_EDIT_NOTE + ((" 추가 요청: " + feedback) if feedback else "")
+        job.report = ["교사가 고친 활동안대로 만듦(전개 활동 %d개)" % len(plan["activities"])] if edited else []
         job.times = {k: v for k, v in job.times.items() if k == "활동안"}
 
         def work():
-            lesson, js, css = job.build(plan, mask_names(feedback, load_profiles()))
+            lesson, js, css = job.build(plan, mask_names(feedback, profiles))
             html = job.html(lesson, js, css)
             guide = unmask_names(core.teacher_guide(lesson), load_profiles()) if job.profiles else ""
             name = core.lesson_filename(job.subject, job.unit, job.period, job.content or lesson.get("title"))
@@ -2885,23 +3195,64 @@ def main():
             if job.report:
                 summary += "\n자동 처리: " + " / ".join(job.report[:6])
             last_button.state(["!disabled"])
+            current["built"] = True
             notify("수업이 완성됐어요", "저장할 곳을 골라 주세요.")
             save_html(html, summary, guide, name)
-        busy(work, done, "피드백을 반영해 수업을 만드는 중…")
+        busy(work, done, "활동안대로 수업을 만드는 중…")
     button(lower, "이 내용으로 수업 완성", go, style="Primary.TButton").pack(fill="x", pady=(4, 0))
 
-    def show_plan(job, plan):
-        current.update(job=job, plan=plan)
+    def fill_plan(text):
         plan_box.configure(state="normal")
         plan_box.delete("1.0", "end")
-        plan_box.insert("1.0", unmask_names(core.plan_text(plan), load_profiles()))
-        plan_box.configure(state="disabled")
-        pick.set(REVISIONS[0])
+        plan_box.insert("1.0", text)
+        plan_box.edit_reset()
+        plan_box.edit_modified(False)
+
+    def reset_plan():
+        if current.get("plan") and plan_edited() and messagebox.askyesno(APP, "고친 내용을 버리고 AI가 처음 만든 활동안으로 되돌릴까요?"):
+            fill_plan(current["shown"])
+            status.set("처음 활동안으로 되돌렸습니다.")
+
+    def new_plan():
+        if messagebox.askyesno(APP, "지금 활동안을 버리고 새 활동안을 받을까요?\n\n"
+                                    "‘① 수업 만들기’에 넣어 둔 자료와 내용으로 AI가 활동안을 다시 만듭니다."
+                                    + ("\n지금 고친 글은 사라집니다." if plan_edited() else "")):
+            start()
+    line = ttk.Frame(lower)
+    line.pack(fill="x", pady=(6, 0))
+    button(line, "처음 활동안으로 되돌리기", reset_plan).pack(side="left")
+    button(line, "활동안 새로 받기", new_plan).pack(side="left", padx=8)
+
+    def show_plan(job, plan):
+        shown = unmask_names(core.plan_text(plan), load_profiles())
+        current.update(job=job, plan=plan, shown=shown, built=False)
+        fill_plan(shown)
+        for v in picks.values():
+            v.set(False)
         typed.set("")
         tab_plan.state(["!disabled"])
         tab_note.set("활동안 준비됨 · " + time.strftime("%H:%M"))
         show_page("plan")
-        notify("활동안이 준비됐어요", "내용을 확인하고 ‘이 내용으로 수업 완성’을 눌러 주세요.")
+        notify("활동안이 준비됐어요", "내용을 확인하고(바로 고쳐도 됩니다) ‘이 내용으로 수업 완성’을 눌러 주세요.")
+
+    source_cache = {}
+
+    def load_sources(paths):
+        """자료를 읽어 (글, 그림들, 알릴 말)을 돌려준다. 지난번과 똑같은 파일들이면(이름·크기·고친 시각) 다시 읽지 않는다.
+
+        PPT·PDF를 그림으로 바꾸는 데 시간이 걸리므로, 활동안을 다시 받을 때 기다리는 시간을 줄인다.
+        """
+        try:
+            key = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in paths)
+        except OSError:
+            key = None
+        hit = source_cache.get("data")
+        if key and hit and source_cache.get("key") == key and all(p["path"].exists() for p in hit[1]):
+            log("자료가 지난번과 같아 다시 읽지 않고 바로 씁니다.")
+            return hit
+        notes, pictures = read_sources(paths, tempfile.mkdtemp(prefix="lessonstudio-"))
+        source_cache.update(key=key, data=(notes, pictures, list(SOURCE_NOTES)))
+        return source_cache["data"]
 
     def start():
         settings["provider"], settings["grade"] = provider.get(), grade.get()
@@ -2933,7 +3284,6 @@ def main():
         profiles = load_profiles()
         flags = {"contrast": "높은 명암 대비" in chosen_supports, "silent": "무음·자막 중심" in chosen_supports,
                  "level": 1 if {"보기 두 개부터", "큰 버튼·두 번 터치"} & set(chosen_supports) else 0}
-        folder = tempfile.mkdtemp(prefix="lessonstudio-")
         holder = {}
 
         # 차시 칸에 '5-7'처럼 여러 차시를 적으면 차시마다 따로 수업 파일을 만들 수 있다
@@ -2957,8 +3307,8 @@ def main():
                 prefs = mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles)
 
                 def work_many():
-                    notes, pictures = read_sources(list(files), folder)
-                    for line in SOURCE_NOTES:
+                    notes, pictures, told = load_sources(list(files))
+                    for line in told:
                         log(line)
                     made, failed, total = [], [], time.time()
                     for k, p in enumerate(periods):
@@ -3006,10 +3356,7 @@ def main():
                     status.set("여러 차시 만들기 완료 · %d개 저장" % len(made))
                     notify("여러 차시 수업이 완성됐어요", "%d개를 저장했습니다." % len(made))
                     if made and messagebox.askyesno(APP, text + "\n\n저장한 폴더를 열까요?"):
-                        try:
-                            os.startfile(out_dir)
-                        except (AttributeError, OSError):
-                            webbrowser.open(Path(out_dir).as_uri())
+                        open_folder(out_dir)
                     elif not made:
                         messagebox.showinfo(APP, text)
                 busy(work_many, done_many, "%d개 차시를 차례로 만드는 중… (한 차시씩 이어서 만듭니다)" % len(periods))
@@ -3018,8 +3365,8 @@ def main():
         prefs_one = mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles)
 
         def work():
-            notes, pictures = read_sources(list(files), folder)
-            for line in SOURCE_NOTES:
+            notes, pictures, told = load_sources(list(files))
+            for line in told:
                 log(line)
             job = Job(ask, want_grade, mask_names((("[%s] " % where) if where else "") + topic, profiles), profiles_for_ai(profiles), prefs_one,
                       notes, pictures, flags, log, mask_names(must_text, profiles), want_sheet, want_writing, want_subject, want_video)
@@ -3035,15 +3382,32 @@ def main():
     primary = button(body_for_primary, "활동안 미리 보기  →", start, style="Primary.TButton")
     primary.pack(side="left", fill="x", expand=True)
     primary_holder.append(primary)
-    last_button = button(body_for_primary, "마지막 수업 다시 저장", save_last)
+    last_button = button(body_for_primary, "만든 수업 보관함", archive_dialog)
     last_button.pack(side="right")
-    if not LAST_HTML.exists():
+    if not archive_list():
         last_button.state(["disabled"])
     update_note = tk.StringVar(value="버전 " + VERSION)
-    ttk.Label(foot, textvariable=update_note, style="Small.TLabel").pack(anchor="e")
+    update_row = ttk.Frame(foot)
+    update_row.pack(fill="x", pady=(4, 0))
+    ttk.Label(update_row, textvariable=update_note, style="Small.TLabel").pack(side="right")
 
-    def on_close():
+    def do_restart():
+        if busy_since[0]:
+            messagebox.showinfo(APP, "지금 하는 일이 끝난 뒤에 눌러 주세요.")
+            return
+        if current.get("plan") and not messagebox.askyesno(APP, "수업공방을 다시 열면 지금 보고 있는 활동안은 사라집니다.\n(이미 완성한 수업은 보관함에 남아 있어요)\n\n다시 열까요?"):
+            return
+        if restart_app():
+            on_close(True)
+        else:
+            messagebox.showinfo(APP, "수업공방을 닫았다가 다시 열면 새 버전이 적용됩니다.")
+    restart_button = ttk.Button(update_row, text="지금 다시 열어 새 버전 쓰기", command=do_restart)
+
+    def on_close(asked_close=False):
         if busy_since[0] and not messagebox.askyesno(APP, "지금 수업을 만드는 중입니다.\n닫으면 만들던 내용이 사라져요. 그래도 닫을까요?"):
+            return
+        if not busy_since[0] and not asked_close and current.get("plan") and not current.get("built") and not messagebox.askyesno(
+                APP, "받아 둔 활동안으로 아직 수업을 완성하지 않았습니다.\n닫으면 활동안이 사라져요. 그래도 닫을까요?"):
             return
         try:
             settings["zoomed"] = win.state() == "zoomed"
@@ -3056,11 +3420,11 @@ def main():
         win.destroy()
     win.protocol("WM_DELETE_WINDOW", on_close)
 
-    def check_update():
+    def check_update(how=None):
         try:
-            events.put(("update", None, updater.check(VERSION, ROOT, BUNDLED_EXE)))
+            events.put(("update", how, updater.check(VERSION, ROOT, BUNDLED_EXE)))
         except Exception:
-            pass
+            events.put(("update", how, {"failed": True}))
     if settings.get("auto_update", True):   # 화면이 다 뜬 뒤에 조용히 확인한다
         win.after(4000, lambda: threading.Thread(target=check_update, daemon=True).start())
     ttk.Label(foot, text="선택한 자료는 제작 시 연결한 교사의 AI 계정으로 전송됩니다. 학생 이름은 보내지 않습니다.", style="Small.TLabel").pack(

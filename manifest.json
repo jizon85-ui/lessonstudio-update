@@ -1,20 +1,20 @@
 {
- "version": "2026.12.22.1",
+ "version": "2026.12.22.2",
  "exe": 2,
  "min_exe": 2,
- "notes": "수업을 만들 때 AI 사용량을 줄임: 미리 만든 삽화 531개와 놀이 틀 8개(가게 놀이, 차례로 해 보기, 짝 찾기 등)를 넣어 AI가 그림과 코드를 새로 쓰는 양을 줄임",
+ "notes": "활동안을 화면에서 바로 고칠 수 있음(줄을 지우면 활동이 빠짐), 만든 수업 보관함(최근 15개), 같은 자료는 다시 읽지 않아 활동안을 다시 받을 때 빨라짐, 설정에 새 버전 확인과 바로 다시 열기, 좁은 창에서 글자가 잘리던 곳 고침",
  "files": {
   "studio.py": {
-   "sha256": "414576dbb6a5f8ba554530200a160608621c3140f25176c75a4b28382ece7c46",
-   "size": 165586
+   "sha256": "51abe19cfd3c9308f8342d69a7becbda6009a4ea3ae2af865377a01f0eb66a54",
+   "size": 184295
   },
   "lesson_core.py": {
    "sha256": "be4c81e45fa8e9f89aa65da77339b6c0b606b898f409715a49bcd114b4279f10",
    "size": 84236
   },
   "updater.py": {
-   "sha256": "dec561e9c5f15a7ec81ac2b8257a11dabd8d6ac7958e276fe46363a54a7379c2",
-   "size": 5201
+   "sha256": "d3de7e3be365e9a22071713c5e3c27067755fb4a1f2e5fdffbbf1c80d9fe8e00",
+   "size": 5322
   },
   "lesson_template.html": {
    "sha256": "ed0c47a2e4a532b386b402fd9dd6bff87a6fa3d03c06674ae158548020339aea",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "bf1a1976f0b7a5e616af210fb67d5823d6319422b43326a3febf61a7b9e12726",
+   "sha256": "b4397ac1a86e7935b6c0c5e8b54c80f9cd085707b40614d5883389228343a587",
    "size": 37
   },
   "art_library.json": {
