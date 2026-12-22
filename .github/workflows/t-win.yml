@@ -66,7 +66,7 @@ jobs:
               except Exception as e: print("shot skipped", repr(e))
           harness.shot = shot
           src = open("tools/ui/%s.py" % name, encoding="utf-8").read().replace("/home/user/t/in/", IN)
-          exec(compile(src, name, "exec"), {"__name__": "__main__"})
+          exec(compile(src, name, "exec"), {"__name__": "__main__", "__file__": os.path.abspath("tools/ui/%s.py" % name)})
           PY
           cat > "$RUNNER_TEMP/wide.py" <<'PY'
           # 실제 Windows 창: 넓으면 왼쪽 메뉴가 보이고 좁으면 접히는지, 카드 4개가 있는지 본다.
@@ -132,6 +132,22 @@ jobs:
         run: |
           python "$RUNNER_TEMP/winrun.py" u1 "$RUNNER_TEMP/in" "$RUNNER_TEMP/shots" 2>&1 | tee s.log
           ! grep -q Traceback s.log
+      - name: show
+        if: always()
+        shell: bash
+        run: |
+          python - "$RUNNER_TEMP/shots" <<'PY'
+          import sys, os, io, base64
+          from PIL import Image
+          d = sys.argv[1]
+          print("FILES", sorted(os.listdir(d)))
+          for n in ("wide.png", "s6_done.png"):
+              f = os.path.join(d, n)
+              if not os.path.exists(f): continue
+              im = Image.open(f).convert("RGB"); im = im.crop((0, 0, 1340, 1010)); im.thumbnail((1000, 760))
+              b = io.BytesIO(); im.save(b, "JPEG", quality=55)
+              print("B64BEGIN " + n); print(base64.b64encode(b.getvalue()).decode()); print("B64END")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
