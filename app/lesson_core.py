@@ -283,6 +283,7 @@ CUSTOM_JS_n: function(root, api, data){ 여기 } 안에 들어갈 본문만 쓴�
 - root: 빈 div. data: 그 단계의 data. 쓸 수 있는 도구:
   api.el(tag, className, text) 요소 만들기 · api.btn(className, text, onClick) 큰 버튼 · api.card({art,label}) 그림 카드 버튼
   api.art("그림이름") 그림 요소 · api.scene("그림이름") 비율이 유지되는 장면 상자(자식을 position:absolute와 %로 올린다)
+  사진과 단서가 중심인 활동은 api.photoLayout("원본그림이름")을 사용한다. data에 {"art":"대표 원본 이름","clues":[{"art":"부분 원본 이름","text":"단서 설명"}]} 형태로 실제 그림 이름을 반드시 넣는다. var p=api.photoLayout(data.art); data.clues.forEach(function(clue){p.detail(clue.art,clue.text);}); root.appendChild(p.el). p.detail의 두 번째 인자는 기존 버튼·설명 DOM 요소도 가능하다. 대표 사진과 단서 2~3개를 크게 제시하되 원본 비율과 필요한 단서를 유지한다. 사진에 별도 고정 width/height 또는 축소 CSS를 넣지 않는다. 기존 정답 버튼, 상태 변화, 힌트, 다시 하기는 그대로 유지한다.
   api.say(text) 음성 · api.hint(text) 힌트 · api.note(text) 중간 안내 · api.done(text) 완성(칭찬 표시, 다음 버튼 강조)
   api.level 수준 1~3(1 쉽게, 2 보통, 3 도전) · api.shuffle(array) · api.onCleanup(fn)
   api.board("그림이름", {colors:["빨강","파랑"], onChange:function(획수){}}) → {el, strokes(), clear()} 그리기판. 그림이 판을 꽉 채우고 그 위에 붓·색·지우개·되돌리기로 그린다. root.appendChild(b.el)로 넣는다.
@@ -1194,6 +1195,11 @@ def used_arts(node, found=None):
         for k, v in node.items():
             if k in ("art", "scene") and isinstance(v, str):
                 found.add(v)
+            elif k == "arts" and isinstance(v, list):
+                found.update(n for n in v if isinstance(n, str))
+                for entry in v:
+                    if isinstance(entry, (dict, list)):
+                        used_arts(entry, found)
             else:
                 used_arts(v, found)
     elif isinstance(node, list):

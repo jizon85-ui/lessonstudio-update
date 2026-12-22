@@ -1,24 +1,24 @@
 {
- "version": "2026.12.22.14",
+ "version": "2026.12.22.15",
  "exe": 2,
  "min_exe": 2,
- "notes": "수업을 만드는 중에도 다른 수업을 또 만들 수 있음: 한 번에 2개까지 함께 만들고 더 넣으면 줄 서서 기다림, 수업마다 진행·그만두기·저장 단추",
+ "notes": "파스텔 레이어 교사용 UI, 대표·단서 사진 크게 보기, 고해상도 원본 유지·무료 확대·동일 복제본 확인",
  "files": {
   "studio.py": {
-   "sha256": "68c89387b56ecd18940e60265e97b9db7b3f267619b195d4e594af5fd1e4c467",
-   "size": 238026
+   "sha256": "6f5ad8484f609be88a3098b0e3823611ed7f62edb0d01a3c04045125f96d5ceb",
+   "size": 249780
   },
   "lesson_core.py": {
-   "sha256": "6970b8136214a76a2695f4d4d57cd43f806a815656c111acbbb00c850d7fc890",
-   "size": 85831
+   "sha256": "9c7466cb3a4edd33ab96373c48697286e455727c68ae38298dfd66febbb9eb7f",
+   "size": 86815
   },
   "updater.py": {
    "sha256": "3f9d133a423d7aa261882d5b6ee07fbc263fee09f5ba20353b658713bada0ba4",
    "size": 9727
   },
   "lesson_template.html": {
-   "sha256": "4ef52b5d8df5228ed4f330a29adfc86c3ec3e4222242a06caedd2662e145c4a1",
-   "size": 102675
+   "sha256": "c8b9fa6070a3c51c103d7f4f0d26810c509f45f5c81ed69d3d7881e586399793",
+   "size": 105925
   },
   "example_lesson.json": {
    "sha256": "17546c100bbf8b4b58555a1f6d56de675456cc70593c06aa0696694fe3d78a36",
@@ -37,7 +37,7 @@
    "size": 167848
   },
   "version.json": {
-   "sha256": "ad7921cf0aef082638e5abcfab28f5375c3b17c53cceda0ecb57de5150a4517e",
+   "sha256": "48942c1cabb9938700a4dcece77976426fbd68d4ed02bfa3aa005fe98c06ec20",
    "size": 38
   },
   "art_library.json": {
@@ -53,8 +53,8 @@
    "size": 43014
   },
   "studio_look.py": {
-   "sha256": "6ae6ac3d81a2fc82bb8dfeedf8474c76489b0695c31f40539bdfa3fcbbf3d567",
-   "size": 26345
+   "sha256": "4c14cd26b1ed93cdf3a79381751a5c9155430a8f070663d22709401312048c9e",
+   "size": 28477
   },
   "ui_icons.json": {
    "sha256": "f9e0331fb382a8e90d89538728e4eceec8f91a66d932073703f9d23141798c7a",

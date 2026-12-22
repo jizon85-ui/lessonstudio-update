@@ -639,8 +639,93 @@ def images_for_ai(pictures):
     raise ValueError("그림 용량이 너무 큽니다. 이번 차시에 쓸 쪽만 남겨 주세요.")
 
 
+# 최종 수업에서는 AI 분석용 작은 그림이 아니라 교과서에서 읽은 원본 해상도를 최대한 유지한다.
+# 예외적으로 아주 작은 그림만 처리한다. 생성 AI나 웹에 추가로 사진을 보내지 않는다.
+RESULT_IMAGE_LIMIT = 3_000_000
+LOW_IMAGE_EDGE = 480
+VERY_LOW_IMAGE_EDGE = 320
+
+def image_size(path):
+    if Image is None:
+        return None
+    try:
+        with Image.open(path) as im:
+            return im.size
+    except (OSError, ValueError):
+        return None
+
+def exact_larger_source(path, candidates):
+    """같은 자료에 고해상도 복제본이 있으면 엄격하게 픽셀을 대조한다.
+    색·문구·크롭이 조금이라도 달라 확실하지 않으면 원본을 유지한다."""
+    if Image is None:
+        return path
+    try:
+        from PIL import ImageChops
+        with Image.open(path) as im:
+            # 투명 이미지·움직이는 GIF·합성 화면은 바꾸지 않는다.
+            if im.mode not in ("RGB", "L") or getattr(im, "is_animated", False):
+                return path
+            small = im.convert("RGB")
+            w, h = small.size
+            if max(w, h) >= VERY_LOW_IMAGE_EDGE or min(w, h) < 32:
+                return path
+        ranked = []
+        for other in candidates:
+            if other == path:
+                continue
+            dim = image_size(other)
+            if not dim:
+                continue
+            W, H = dim
+            if max(W,H) >= max(w,h)*2 and abs(W*h-H*w)/max(W*h,H*w) < .004:
+                ranked.append((W*H, other))
+        for _, other in sorted(ranked, key=lambda item: -item[0])[:8]:
+            try:
+                with Image.open(other) as im:
+                    if im.mode not in ("RGB", "L") or getattr(im, "is_animated", False):
+                        continue
+                    converted = im.convert("RGB")
+                    # 원본 픽셀 완전 일치일 때만 복제본을 인정한다.
+                    # LANCZOS/BICUBIC/BOX 중 동일 축소 결과가 하나라도 있는 경우만.
+                    for method in (Image.Resampling.LANCZOS, Image.Resampling.BICUBIC, Image.Resampling.BOX):
+                        if not ImageChops.difference(small, converted.resize((w,h),method)).getbbox():
+                            return other
+            except (OSError, ValueError):
+                continue
+    except (OSError, ValueError, ImportError, AttributeError):
+        pass
+    return path
+
+def result_image_data(path):
+    raw = Path(path).read_bytes()
+    if Image is None:
+        return shrink(path, 2200, 85)
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            w, h = im.size
+            kind = (im.format or "").upper()
+            mime = {"JPEG":"image/jpeg","PNG":"image/png","WEBP":"image/webp","GIF":"image/gif"}.get(kind)
+            if max(w,h) < VERY_LOW_IMAGE_EDGE and min(w,h) >= 32 and kind in ("JPEG","PNG","WEBP") and im.mode == "RGB":
+                # 무료 로컬 보간·약한 선명화. 없던 디테일을 만들어내는 AI 복원은 하지 않는다.
+                try:
+                    from PIL import ImageFilter
+                    k = min(2.0, 640/max(w,h))
+                    enlarged = im.resize((round(w*k),round(h*k)),Image.Resampling.LANCZOS)
+                    enlarged = enlarged.filter(ImageFilter.UnsharpMask(radius=0.7,percent=55,threshold=3))
+                    out = io.BytesIO()
+                    enlarged.save(out,"PNG",optimize=True)
+                    if out.tell() <= RESULT_IMAGE_LIMIT:
+                        return out.getvalue(),"image/png"
+                except (ImportError,AttributeError,OSError,ValueError):
+                    pass
+            if mime and max(w,h) <= 2200 and len(raw) <= RESULT_IMAGE_LIMIT:
+                return raw,mime
+    except (OSError, ValueError):
+        pass
+    return shrink(path, 2200, 85)
+
 def data_uri(path):
-    data, mime = shrink(path, 2200, 85)
+    data, mime = result_image_data(path)
     return "data:%s;base64,%s" % (mime, base64.b64encode(data).decode("ascii"))
 
 
@@ -1660,7 +1745,33 @@ class Job:
     def html(self, lesson, js, css):
         used = core.prune_arts(lesson)
         paths = {p["n"]: p["path"] for p in self.pictures}
-        images = {n: data_uri(paths[n]) for n in used if n in paths}
+        images, quality_notes = {}, []
+        for n in used:
+            if n not in paths:
+                continue
+            path = paths[n]
+            dim = image_size(path)
+            # 아주 작은 사진에만 같은 자료 내 고해상도 후보를 검색한다. 총 추가 AI 호출 0.
+            chosen = exact_larger_source(path, list(paths.values())) if dim and max(dim)<VERY_LOW_IMAGE_EDGE else path
+            chosen_dim = image_size(chosen)
+            if chosen != path:
+                quality_notes.append("그림 %d번: 같은 원본 고해상도 복제본 활용" % n)
+            if chosen_dim:
+                # 원본뿐 아니라 단서 잘라 쓰기의 실제 픽셀도 확인한다.
+                focus_sizes = [chosen_dim]
+                for art in (lesson.get("arts") or {}).values():
+                    if art.get("img") == n and isinstance(art.get("crop"), list) and len(art["crop"]) == 4:
+                        crop = art["crop"]
+                        focus_sizes.append((round(chosen_dim[0]*crop[2]), round(chosen_dim[1]*crop[3])))
+                if any(max(w,h)<LOW_IMAGE_EDGE for w,h in focus_sizes):
+                    quality_notes.append("그림 %d번: 원본/단서 픽셀이 작아 확대 시 흐릴 수 있음(고해상도 동일 원본으로 교체 권장)" % n)
+            images[n] = data_uri(chosen)
+        if quality_notes:
+            # 교사용 제작 결과에만 표시하고 학생 화면에는 넣지 않는다.
+            line = "사진 품질: " + " / ".join(quality_notes[:3]) + (" 외 %d건" % (len(quality_notes)-3) if len(quality_notes)>3 else "")
+            if line not in self.report:
+                self.report.insert(0,line)
+                self.log(line)
         return core.build_html(resource("lesson_template.html").read_text(encoding="utf-8"), lesson, images, js, css)
 
 
@@ -2055,7 +2166,7 @@ def main():
     win.title(APP)
     set_icon(win, tk)
     zoom = max(1.0, min(2.5, win.winfo_fpixels("1i") / 96.0))
-    width = min(int(980 * zoom), win.winfo_screenwidth() - 40)
+    width = min(int((1140 if studio_look and settings.get("look") != "classic" else 980) * zoom), win.winfo_screenwidth() - 40)
     height = min(int(960 * zoom), win.winfo_screenheight() - 90)
     win.geometry("%dx%d" % (width, height))
     win.minsize(min(width, int(520 * zoom)), min(height, int(420 * zoom)))
@@ -2095,7 +2206,7 @@ def main():
         if LOOK:
             S = studio_look.SUN
             img = (LOOK.icon_states(name, S["face"], disabled=S["off"], pressed=S["press"], active=S["hover"]) if sun
-                   else LOOK.icon_states(name, "#ffffff", disabled="#f8f2ea", pressed="#ffe9d0", active="#fff4e6"))
+                   else LOOK.icon_states(name, "#ffffff", disabled="#f2f4f8", pressed="#e2e9f7", active="#f0f3fa"))
             if img:
                 b.configure(image=img, compound="left")
         return b
@@ -2107,15 +2218,23 @@ def main():
     busy_since = [None]
     widgets = []
 
-    top = ttk.Frame(win, style="Head.TFrame", padding=(22, 10, 22, 10))     # 맨 위 색 띠
+    side = ttk.Frame(win, style="Side.TFrame", padding=(LOOK.px(12), LOOK.px(16))) if LOOK else None
+    side_on = [False]
+    workspace = ttk.Frame(win) if LOOK else win
+    if LOOK:
+        workspace.pack(side="left", fill="both", expand=True)
+    top = ttk.Frame(workspace, style="Head.TFrame", padding=(22, 10, 22, 10))     # 맨 위 색 띠
     top.pack(fill="x")
-    body = ttk.Frame(win, padding=(22, 10, 22, 12) if LOOK else (22, 8, 22, 14))
+    body = ttk.Frame(workspace, padding=(22, 10, 22, 12) if LOOK else (22, 8, 22, 14))
     body.pack(fill="both", expand=True)
     brand = ttk.Frame(top, style="Head.TFrame")
     brand.pack(side="left")
+    brand_icon = None
     if icon("logo"):
-        ttk.Label(brand, image=icon("logo", THEME["head"]), style="Title.TLabel").pack(side="left", padx=(0, 8))
-    ttk.Label(brand, text="수업공방", style="Title.TLabel").pack(side="left")
+        brand_icon = ttk.Label(brand, image=icon("logo", THEME["head"]), style="Title.TLabel")
+        brand_icon.pack(side="left", padx=(0, 8))
+    brand_title = ttk.Label(brand, text="수업공방", style="Title.TLabel")
+    brand_title.pack(side="left")
     brand_note = ttk.Label(brand, text="우리 반 맞춤 수업 만들기", style="HeadSub.TLabel")
     brand_note.pack(side="left", padx=(10, 0), pady=(8, 0))
     hour = time.localtime().tm_hour
@@ -2132,16 +2251,19 @@ def main():
             ttk.Label(line, text=step, style="Step.Card.TLabel").pack(side="left")
             ttk.Label(line, text=title, style="Head.Card.TLabel").pack(side="left", padx=(8, 0))
         else:
-            cap, band = color.capitalize(), LOOK.band(color)
-            outer = ttk.Frame(parent, style=cap + ".Card.TFrame", padding=(LOOK.px(16), 1, LOOK.px(16), LOOK.px(13)))
+            face = LOOK.band(color)
+            outer = ttk.Frame(parent, style="Pastel.Card.TFrame", padding=(LOOK.px(13), LOOK.px(11), LOOK.px(13), LOOK.px(12)))
             outer.pack(**grid)
-            line = tk.Frame(outer, background=band, height=LOOK.card_top - 1)
-            line.pack(fill="x", pady=(0, LOOK.px(10)))
-            line.pack_propagate(False)
-            ttk.Label(line, text=step, image=LOOK.badge(color), compound="center", style=cap + ".Num.TLabel").pack(side="left")
-            ttk.Label(line, text=title, style=cap + ".Head.Card.TLabel").pack(side="left", padx=(8, 0))
-            if icon(art):
-                ttk.Label(line, image=icon(art, band), style=cap + ".Band.TLabel").pack(side="right")
+            line = tk.Frame(outer, background=THEME["card"])
+            line.pack(fill="x", pady=(0, LOOK.px(7)))
+            chip = tk.Label(line, image=LOOK.cache[("chip", color)], background=THEME["card"], bd=0, highlightthickness=0)
+            chip.pack(side="left", padx=(0, LOOK.px(9)))
+            if icon(art, face):
+                tk.Label(chip, image=icon(art, face), background=face, bd=0, highlightthickness=0).place(relx=.5, rely=.45, anchor="center")
+            heading = tk.Frame(line, background=THEME["card"])
+            heading.pack(side="left", fill="x", expand=True)
+            ttk.Label(heading, text=title, style="CardTitle.TLabel").pack(anchor="w")
+            ttk.Label(heading, text="STEP %02d" % int(step), style="CardStep.TLabel").pack(anchor="w")
         inner = tk.Frame(outer, background=THEME["card"])
         inner.pack(fill="both", expand=True)
         return inner
@@ -2996,12 +3118,10 @@ def main():
     button(top, "계정 연결", login, width=0, style="Head.TButton").pack(side="right", padx=6)
     for name in ("Gemini", "ChatGPT", "Claude"):
         ttk.Radiobutton(top, text=name, value=name, variable=provider, style="Head.Seg.TRadiobutton", command=check_connection).pack(side="right", padx=1)
-    tip_icon = None
-    if LOOK:         # 안내 글은 병아리가 말하는 노란 말풍선에 담는다
+    tip_icon = None  # 새 작업 상태 띠에는 움직이는 아이콘이 없다
+    if LOOK:         # 작업 상태는 부드러운 파란 띠에 남긴다
         tip = ttk.Frame(body, style="Tip.TFrame", padding=(LOOK.px(12), LOOK.px(7), LOOK.px(14), LOOK.px(9)))
-        tip.pack(fill="x", pady=(0, 10))
-        tip_icon = ttk.Label(tip, image=icon("chick", studio_look.TIP[0]), style="Tip.TLabel")
-        tip_icon.pack(side="left", padx=(0, LOOK.px(8)))
+        tip.pack(fill="x", pady=(0, 7))
         status_label = ttk.Label(tip, textvariable=status, style="Tip.TLabel", wraplength=800, justify="left")
         status_label.pack(side="left", fill="x", expand=True)
     else:
@@ -3016,7 +3136,7 @@ def main():
     def rewrap(e):
         if e.widget is not body:
             return
-        roomy = e.width >= 860 * zoom        # 좁은 창에서는 부제목을 숨겨 AI 고르기 단추가 밀려나지 않게 한다
+        roomy = not side_on[0] and e.width >= 860 * zoom        # 좁은 창에서는 부제목을 숨겨 AI 고르기 단추가 밀려나지 않게 한다
         if roomy != note_shown[0]:
             note_shown[0] = roomy
             if roomy:
@@ -3034,7 +3154,7 @@ def main():
             note_shown[2] = narrow
             try:
                 left.grid_configure(columnspan=2 if narrow else 1, padx=0 if narrow else (0, 7))
-                right.grid_configure(row=1 if narrow else 0, column=0 if narrow else 1, columnspan=2 if narrow else 1,
+                right.grid_configure(row=card_row + (1 if narrow else 0), column=0 if narrow else 1, columnspan=2 if narrow else 1,
                                      padx=0 if narrow else (7, 0), pady=(12, 0) if narrow else 0)
             except NameError:
                 note_shown[2] = not narrow
@@ -3054,6 +3174,7 @@ def main():
     tab_plan = ttk.Radiobutton(tabs, text="② 활동안", value="plan", variable=page, style="Seg.TRadiobutton", command=lambda: show_page())
     tab_plan.pack(side="left")
     tab_plan.state(["disabled"])
+    nav_plan = None
     tab_note = tk.StringVar(value="활동안은 미리 보기를 누르면 여기에 생겨요.")
     ttk.Label(tabs, textvariable=tab_note, style="Small.TLabel").pack(side="left", padx=10)
     conn_label = ttk.Label(tabs, textvariable=connected, style="On.TLabel")
@@ -3134,6 +3255,7 @@ def main():
     main_page, cols = scroll_area(pages)
     plan_page = ttk.Frame(pages)
     primary_holder = []
+    breadcrumb = tk.StringVar(value="작업 공간  /  새 수업") if LOOK else None
 
     def show_page(name=None):
         if name:
@@ -3141,9 +3263,13 @@ def main():
         main_page.pack_forget()
         plan_page.pack_forget()
         (plan_page if page.get() == "plan" else main_page).pack(fill="both", expand=True)
+        if breadcrumb is not None:
+            breadcrumb.set("작업 공간  /  활동안" if page.get() == "plan" else "작업 공간  /  새 수업")
         for b in primary_holder:  # 활동안 화면에서는 ‘미리 보기’ 대신 ‘수업 완성’ 단추를 쓴다
             if page.get() == "plan":
                 b.pack_forget()
+            elif LOOK:
+                b.pack(side="right", fill="y")
             else:
                 b.pack(side="left", fill="x", expand=True)
 
@@ -3199,15 +3325,30 @@ def main():
             t.after(12000, lambda: t.winfo_exists() and t.destroy())
         except tk.TclError:
             pass
-    cols.columnconfigure(0, weight=1, uniform="c")       # 왼쪽: 자료·주제, 오른쪽: 맞춤·학생
+    card_row = 2 if LOOK else 0
+    cols.columnconfigure(0, weight=1, uniform="c")
     cols.columnconfigure(1, weight=1, uniform="c")
-    cols.rowconfigure(0, weight=1)
+    cols.rowconfigure(card_row, weight=1)
+    if LOOK:
+        hero = ttk.Frame(cols)
+        hero.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, LOOK.px(11)))
+        button(hero, "자료 없이 예시 수업 만들기", lambda: save_html(
+            example_html(), "내장 예시 수업입니다. AI를 쓰지 않고 바로 만들었어요.", name="예시_교실분리배출"),
+            style="TButton").pack(side="right", padx=(8, 0), pady=3)
+        ttk.Label(hero, text="새 수업 만들기", style="Workspace.Title.TLabel").pack(anchor="w")
+        ttk.Label(hero, text="자료를 넣고 우리 반에 맞는 활동안을 준비하세요.", style="Small.TLabel").pack(anchor="w")
+        flow = ttk.Frame(cols)
+        flow.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, LOOK.px(12)))
+        for idx, label in enumerate(("자료", "대상·주제", "맞춤 설정", "학생")):
+            flow.columnconfigure(idx, weight=1, uniform="flow")
+            ttk.Label(flow, text="%02d   %s" % (idx + 1, label), style="First.Flow.TLabel" if not idx else "Flow.TLabel").grid(
+                row=0, column=idx, sticky="ew", padx=(0, 6 if idx < 3 else 0))
     left, right = ttk.Frame(cols), ttk.Frame(cols)
-    left.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
-    right.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
+    left.grid(row=card_row, column=0, sticky="nsew", padx=(0, 7))
+    right.grid(row=card_row, column=1, sticky="nsew", padx=(7, 0))
 
     # --- 수업 자료
-    box = card(left, "1", "수업 자료", "mint", "books", fill="both", expand=True)
+    box = card(left, "1", "수업 자료", "sky", "folder", fill="both", expand=True)
     hint = ttk.Label(box, text="교과서·PPT·활동지를 넣어 주세요. 한 차시 분량만 넣으면 더 빨라요.\n"
                                "PDF · PPTX · DOCX · 한글(HWP·HWPX) · 그림 · TXT", style="Card.Small.TLabel", justify="left")
     hint.pack(anchor="w")
@@ -3304,7 +3445,7 @@ def main():
     button(row, "모두 비우기", clear_files, style="Card.TButton").pack(side="left")
 
     # --- 대상·요청
-    row = card(left, "2", "대상과 주제", "sky", "target", fill="x", pady=(12, 0))
+    row = card(left, "2", "대상과 주제", "mint", "target", fill="x", pady=(12, 0))
     row.columnconfigure(1, weight=1)
     ttk.Label(row, text="과목 · 학년", style="Card.TLabel").grid(row=0, column=0, sticky="w")
     line = tk.Frame(row, background=THEME["card"])      # 과목과 학년을 한 줄에 둬서 카드가 화면에 다 들어오게 한다
@@ -3403,7 +3544,7 @@ def main():
     ttk.Checkbutton(row, text="글씨 쓰기(따라쓰기) 활동 넣기", variable=writing, style="Card.TCheckbutton").pack(anchor="w", pady=(2, 0))
 
     # --- 학생·지침
-    row = card(right, "4", "우리 반 학생", "pink", "kids", fill="x", pady=(12, 0))
+    row = card(right, "4", "우리 반 학생", "lilac", "kids", fill="x", pady=(12, 0))
     student_label = tk.StringVar()
 
     def refresh():
@@ -3774,7 +3915,7 @@ def main():
     ttk.Label(row, textvariable=elapsed, style="Small.TLabel").pack(side="right")
     bar = ttk.Progressbar(foot, mode="determinate", style="Thin.Horizontal.TProgressbar")
     bar.pack(fill="x", pady=(3, 8))
-    row = ttk.Frame(foot)
+    row = ttk.Frame(foot, style="Footer.TFrame", padding=(LOOK.px(9), LOOK.px(5), LOOK.px(9), LOOK.px(6))) if LOOK else ttk.Frame(foot)
     row.pack(fill="x")
     cancel_button = ttk.Button(row, text="취소", command=lambda: cancel_all())
     cancel_button.pack(side="right", padx=(8, 0), fill="y")
@@ -3976,6 +4117,8 @@ def main():
                 v.set(r in t.wishes)
             typed.set(t.typed)
         tab_plan.state(["!disabled"])
+        if nav_plan is not None:
+            nav_plan.state(["!disabled"])
         tab_note.set("활동안 준비됨 · " + t.ready_at)
         sync_view()
         if show:
@@ -3985,6 +4128,8 @@ def main():
         current["task"] = None
         fill_plan("")
         tab_plan.state(["disabled"])
+        if nav_plan is not None:
+            nav_plan.state(["disabled"])
         tab_note.set("활동안은 미리 보기를 누르면 여기에 생겨요.")
         sync_view()
         if page.get() == "plan":
@@ -4268,11 +4413,18 @@ def main():
         submit(t, work, done, "자료를 읽는 중…")
         return t
 
-    primary = button_icon(button(body_for_primary, " 활동안 미리 보기  →" if LOOK else "활동안 미리 보기  →", start, style="Primary.TButton"), "spark", True)
-    primary.pack(side="left", fill="x", expand=True)
+    if LOOK:
+        ttk.Label(body_for_primary, text="제작 작업", style="Head.Card.TLabel").pack(side="left", padx=(0, LOOK.px(10)))
+        primary = button(body_for_primary, "활동안 미리 보기  →", start, style="FooterPrimary.TButton")
+        primary.pack(side="right", fill="y")
+        last_button = button(body_for_primary, "완성한 수업", archive_dialog, style="Card.TButton")
+        last_button.pack(side="left", fill="y")
+    else:
+        primary = button_icon(button(body_for_primary, "활동안 미리 보기  →", start, style="Primary.TButton"), "spark", True)
+        primary.pack(side="left", fill="x", expand=True)
+        last_button = button_icon(button(body_for_primary, "만든 수업 보관함", archive_dialog), "box")
+        last_button.pack(side="right", fill="y", padx=(8, 0))
     primary_holder.append(primary)
-    last_button = button_icon(button(body_for_primary, " 만든 수업 보관함" if LOOK else "만든 수업 보관함", archive_dialog), "box")
-    last_button.pack(side="right", fill="y", padx=(8, 0))
     if not archive_list():
         last_button.state(["disabled"])
     update_note = tk.StringVar(value="버전 " + VERSION)
@@ -4339,8 +4491,64 @@ def main():
             pass
     threading.Thread(target=sweep, daemon=True).start()
 
+    if side is not None:
+        brand_side = ttk.Frame(side, style="Side.TFrame")
+        brand_side.pack(fill="x", pady=(0, LOOK.px(20)))
+        if icon("logo", studio_look.SIDEBAR["bg"]):
+            ttk.Label(brand_side, image=icon("logo", studio_look.SIDEBAR["bg"]), style="Side.Title.TLabel").pack(side="left", padx=(0, 6))
+        brand_text = ttk.Frame(brand_side, style="Side.TFrame")
+        brand_text.pack(side="left")
+        ttk.Label(brand_text, text="수업공방", style="Side.Title.TLabel").pack(anchor="w")
+        ttk.Label(brand_text, text="LESSON STUDIO", style="Side.Small.TLabel").pack(anchor="w")
+        ttk.Label(side, text="작업 공간", style="Side.Small.TLabel").pack(anchor="w", pady=(0, 5), padx=8)
+        for name, label, art in (("main", "수업 만들기", "books"), ("plan", "활동안", "memo")):
+            nav = ttk.Radiobutton(side, text=label, value=name, variable=page, style="Side.TRadiobutton", command=show_page)
+            pic = LOOK.icon(art, studio_look.SIDEBAR["bg"])
+            if pic:
+                nav.configure(image=(pic, "selected", LOOK.icon(art, studio_look.SIDEBAR["active"]),
+                                      "active", LOOK.icon(art, studio_look.SIDEBAR["hover"])), compound="left")
+            nav.pack(fill="x", pady=2)
+            if name == "plan":
+                nav_plan = nav
+                nav_plan.state(["disabled"])
+        button(side, "완성한 수업", archive_dialog, style="Side.TButton").pack(fill="x", pady=2)
+        ttk.Label(side, text="관리", style="Side.Small.TLabel").pack(anchor="w", pady=(LOOK.px(16), 5), padx=8)
+        button(side, "우리 반 학생", student_dialog, style="Side.TButton").pack(fill="x", pady=2)
+        button(side, "설정", speed_dialog, style="Side.TButton").pack(fill="x", pady=2)
+        ttk.Label(side, text="v" + VERSION, style="Side.Small.TLabel").pack(side="bottom", anchor="w", pady=(8, 0), padx=3)
+        ai = ttk.Frame(side, style="Side.AI.TFrame", padding=(LOOK.px(9), LOOK.px(7)))
+        ai.pack(side="bottom", fill="x")
+        ttk.Label(ai, text="AI 연결", style="Side.AI.Small.TLabel").pack(anchor="w")
+        ttk.Button(ai, textvariable=provider, command=login, style="Head.TButton").pack(anchor="w", pady=(3, 2))
+        ttk.Label(ai, textvariable=connected, style="Side.AI.Small.TLabel", wraplength=LOOK.px(122)).pack(anchor="w")
+
+        def size_shell(event=None):
+            if event is not None and event.widget is not win:
+                return
+            width = event.width if event is not None else win.winfo_width()
+            wide = width >= LOOK.px(1000)
+            if wide == side_on[0]:
+                return
+            side_on[0] = wide
+            if wide:
+                side.pack(side="left", fill="y", before=workspace)
+                tabs.pack_forget()
+                brand_note.pack_forget()
+                if brand_icon is not None:
+                    brand_icon.pack_forget()
+                brand_title.configure(textvariable=breadcrumb, style="HeadSub.TLabel")
+            else:
+                side.pack_forget()
+                tabs.pack(fill="x", pady=(0, 8), before=foot)
+                brand_title.configure(textvariable="", text="수업공방", style="Title.TLabel")
+                if brand_icon is not None:
+                    brand_icon.pack(side="left", padx=(0, 8), before=brand_title)
+        win.bind("<Configure>", size_shell, add="+")
+
     refresh()
     win.update_idletasks()
+    if side is not None:
+        size_shell()
     if enable_drop(listbox, add_files):
         enable_drop(empty, add_files)
     else:
