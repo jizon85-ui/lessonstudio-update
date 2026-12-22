@@ -2284,6 +2284,8 @@ def main():
                         if value.get("ready"):
                             messagebox.showinfo(APP, "새 버전 %s을(를) 받았습니다.\n아래쪽 ‘지금 다시 열어 새 버전 쓰기’를 누르거나 수업공방을 닫았다가 열면 적용됩니다.%s"
                                                 % (value["ready"], ("\n\n바뀐 점: " + value["notes"]) if value.get("notes") else ""))
+                        elif value.get("busy"):
+                            messagebox.showinfo(APP, "다른 곳에서 새 버전을 받는 중입니다. 잠시 뒤 다시 확인해 주세요.")
                         elif value.get("failed"):
                             messagebox.showinfo(APP, "새 버전을 확인하지 못했습니다. 인터넷 연결을 확인하고 잠시 뒤 다시 해 주세요.\n"
                                                      "(학교 인터넷이 github 주소를 막고 있으면 확인할 수 없습니다)")
