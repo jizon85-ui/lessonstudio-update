@@ -45,13 +45,16 @@ button:focus-visible{outline:5px solid var(--acc);outline-offset:2px}
 #lv button[data-lv="2"][aria-pressed=true]{background:#1e6fc0;border-color:#1e6fc0}
 #lv button[data-lv="3"][aria-pressed=true]{background:#c7472a;border-color:#c7472a}
 #panel{display:none;position:absolute;right:.4em;top:100%;z-index:80;background:#fff;border:4px solid var(--main);border-radius:20px;padding:.5em .6em;box-shadow:0 10px 30px rgba(0,0,0,.25);width:min(94vw,21em);font-size:.8em}
-#panel.show{display:block}
+#panel.show{display:block;overflow-y:auto}
 #panel h2{margin:.1em 0 .3em;font-size:1em}
 #panel .ths{display:grid;grid-template-columns:repeat(4,1fr);gap:.3em;margin-bottom:.5em}
 #panel .ths button{padding:.15em 0;font-weight:800;color:#fff;border-color:transparent;font-size:.85em;white-space:nowrap}
 #panel .ths button[aria-pressed=true]{box-shadow:0 0 0 4px #fff,0 0 0 8px #222}
 #panel .rowp{display:flex;gap:.4em;align-items:center;flex-wrap:wrap}
 #panel .rowp button[aria-pressed=true]{background:var(--main);color:#fff;border-color:var(--main)}
+#panel .rowp{margin-bottom:.4em}
+#panel .vcs button{font-size:.9em;padding:.15em .5em}
+#panel .vtip{margin:.1em 0 .4em;font-size:.82em;line-height:1.35;color:#444}
 #fx{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:90}
 #fx i{position:absolute;font-style:normal;will-change:transform;opacity:0}
 #fx i.fall{top:-12%;animation:fxfall var(--d,1.8s) ease-in var(--w,0s) forwards}
@@ -272,9 +275,9 @@ body.hc #prompt{border-color:#000}
    <button type="button" data-lv="2" title="보통"><span class="st">★★</span> 보통</button>
    <button type="button" data-lv="3" title="도전: 보기가 모두 나오고 도움 표시가 없어요"><span class="st">★★★</span> 도전</button></span>
   <button id="snd" type="button" aria-label="소리 켜기·끄기"></button>
-  <button id="deco" type="button" aria-label="화면 꾸미기">🎨<span class="tx"> 꾸미기</span></button>
+  <button id="deco" type="button" aria-label="화면 색과 목소리 고르기" title="화면 색·목소리">🎨<span class="tx"> 꾸미기</span></button>
   <button id="full" type="button" aria-label="전체화면">⛶<span class="tx"> 전체화면</span></button>
-  <div id="panel" role="dialog" aria-label="화면 꾸미기"></div>
+  <div id="panel" role="dialog" aria-label="화면 색과 목소리 고르기"></div>
  </header>
  <main id="stage">
   <h1 id="ttl"></h1>
@@ -316,14 +319,56 @@ function peekAt(holder,e){if(!e)return;holder._w=(holder._w||0)+1;if(holder._w<(
  e.classList.add("peek");setTimeout(function(){e.classList.remove("peek");},3200);}
 function pct(e,b){e.style.left=b[0]*100+"%";e.style.top=b[1]*100+"%";e.style.width=b[2]*100+"%";e.style.height=b[3]*100+"%";}
 
-/* 음성 */
-function hush(){try{window.speechSynthesis&&speechSynthesis.cancel();}catch(e){}}
+/* 음성: 기기에 있는 한국어 목소리 가운데 가장 자연스러운 것을 골라, 문장마다 끊어 읽는다 */
+var SY=window.speechSynthesis||null,vPick=keep("ls-voice")||"",vRate=parseFloat(keep("ls-rate"))||1,vBad={},sayId=0,curU=null,sayT=0;
+function vScore(v){var n=(v.name||"").toLowerCase(),s=50;
+ if(/natural|neural/.test(n))s=100;else if(/google/.test(n))s=80;else if(/premium|프리미엄/.test(n))s=78;else if(/enhanced|고품질/.test(n))s=75;
+ else if(/siri/.test(n))s=72;else if(/online|network/.test(n))s=70;else if(/microsoft/.test(n))s=30;
+ if(/sunhi/.test(n))s+=3;else if(/multilingual/.test(n))s+=1;
+ if(!v.localService&&navigator.onLine===false)s-=1000;if(vBad[v.voiceURI||v.name])s-=1000;return s;}
+function vList(){var a=[];try{a=SY.getVoices().filter(function(x){return x.lang&&x.lang.toLowerCase().replace("_","-").indexOf("ko")===0;});}catch(e){}
+ return a.map(function(v,i){return [vScore(v),i,v];}).sort(function(x,y){return y[0]-x[0]||x[1]-y[1];}).map(function(x){return x[2];});}
+function vBest(){var a=vList(),i;if(vPick)for(i=0;i<a.length;i++)if((a[i].voiceURI||a[i].name)===vPick&&vScore(a[i])>0)return a[i];return a[0]||null;}
+function vName(v){var n=v.name||"",m=[["SunHi","선희"],["InJoon","인준"],["Hyunsu","현수"],["Heami","혜미"],["Yuna","유나"],["Google","구글"],["Siri","시리"]],i;
+ for(i=0;i<m.length;i++)if(n.indexOf(m[i][0])>=0)return m[i][1];
+ return n.replace(/Microsoft|Online|\(Natural\)|Korean|\(Korea\)|South Korea|ko-KR|ko_KR|한국어|대한민국/gi,"").replace(/[-()]/g," ").replace(/\s+/g," ").trim().slice(0,10)||"목소리";}
+function josa(d){return "013678".indexOf(d)>=0?"은":"는";}
+/* 기호·숫자식을 말로 바꾸고, 그림 글자는 뺀다 */
+function tidy(t){t=String(t);
+ t=t.replace(/[\u2460-\u2473]/g,function(c){return (c.charCodeAt(0)-0x245f)+"번 ";});
+ t=t.replace(/(\d)\s*[+＋]\s*(?=\d)/g,"$1 더하기 ").replace(/(\d)\s*[×✕]\s*(?=\d)/g,"$1 곱하기 ").replace(/(\d)\s*÷\s*(?=\d)/g,"$1 나누기 ")
+  .replace(/(\d)\s*[−–]\s*(?=\d)/g,"$1 빼기 ").replace(/(\d)\s+-\s+(?=\d)/g,"$1 빼기 ");
+ t=t.replace(/(\d)\s*[=＝]\s*(?:[?？]|□|\(\s*\))/g,function(m,d){return d+josa(d)+" 얼마일까요?";}).replace(/(\d)\s*[=＝]\s*(?=\d)/g,function(m,d){return d+josa(d)+" ";});
+ t=t.replace(/(\d)\s*[~∼〜]\s*(?=\d)/g,"$1에서 ").replace(/(\d)\s*%/g,"$1 퍼센트").replace(/□/g," 빈칸 ");
+ t=t.replace(/[○⭕]표?/g," 동그라미표 ").replace(/[×✕❌]표?/g," 가위표 ").replace(/(\d)\s*\/\s*(?=\d)/g,"$1 나누기 ");
+ t=t.replace(/[→⇒➜➡▶▷·ㆍ∙•\/|]/g,", ").replace(/&/g," 그리고 ").replace(/[(\[（〔【]/g,", ").replace(/[)\]）〕】]/g,", ");
+ t=t.replace(/[\u2190-\u21ff\u2300-\u23ff\u25a0-\u27bf\u2b00-\u2bff\ufe0f\u200d]|[\ud83c-\ud83e][\udc00-\udfff]/g," ").replace(/["“”‘’'`*_#^<>{}~]/g," ");
+ return t.replace(/\s+/g," ").replace(/\s+([,.!?])/g,"$1").replace(/,(\s*,)+/g,",").replace(/,\s*([.!?])/g,"$1").replace(/^[\s,]+|[\s,]+$/g,"");}
+/* 문장 단위로 나누고, 너무 긴 문장은 쉼표에서 한 번 더 나눈다 */
+function chunks(t){var out=[];(tidy(t).match(/[^.!?。…\n]+[.!?。…]*/g)||[]).forEach(function(s){s=s.trim();if(!/[0-9A-Za-z\u3131-\u318e\uac00-\ud7a3]/.test(s))return;
+  if(s.length<=70){out.push(s);return;}
+  var b="";s.split(/,\s*/).forEach(function(x){if(b&&(b+x).length>60){out.push(b+",");b=x;}else b=b?b+", "+x:x;});if(b)out.push(b);});
+ return out;}
+function hush(){sayId++;clearTimeout(sayT);try{SY&&SY.cancel();}catch(e){}}
 function say(t){
- if(!sound||!t||!window.speechSynthesis||!touched)return;
- try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(String(t));u.lang="ko-KR";u.rate=0.9;
-  var v=speechSynthesis.getVoices().filter(function(x){return x.lang&&x.lang.toLowerCase().indexOf("ko")===0;})[0];
-  if(v)u.voice=v;speechSynthesis.speak(u);}catch(e){}
+ if(!sound||!t||!SY||!touched)return;
+ hush();var id=sayId,q=chunks(t),i=0,tries=0;if(!q.length)return;
+ function next(){if(id!==sayId)return;if(i>=q.length){curU=null;return;}
+  try{var u=new SpeechSynthesisUtterance(q[i]),v=vBest(),key=v?(v.voiceURI||v.name):"",began=false,over=false;
+   u.lang=v&&v.lang?v.lang.replace("_","-"):"ko-KR";if(v)u.voice=v;u.rate=Math.max(0.6,Math.min(1.4,(v&&vScore(v)>=70?0.95:0.9)*vRate));u.pitch=1;
+   var fail=function(){if(over||id!==sayId)return;over=true;clearTimeout(sayT);
+    /* 인터넷 목소리가 안 나오면(인터넷 끊김 등) 기기 안의 목소리로 다시 읽는다 */
+    if(v&&!v.localService&&tries<3){tries++;vBad[key]=1;try{SY.cancel();}catch(e){}setTimeout(next,60);}else{i++;next();}};
+   u.onstart=function(){began=true;clearTimeout(sayT);};
+   u.onend=function(){if(over||id!==sayId)return;over=true;clearTimeout(sayT);i++;next();};
+   u.onerror=function(e){var c=e&&e.error;if(c==="interrupted"||c==="canceled")return;fail();};
+   curU=u;SY.speak(u);
+   if(v&&!v.localService){clearTimeout(sayT);sayT=setTimeout(function(){if(!began)fail();},5000);}
+  }catch(e){}}
+ next();
 }
+if(SY){try{SY.getVoices();SY.addEventListener&&SY.addEventListener("voiceschanged",function(){var p=$("panel");if(p&&p.classList.contains("show")&&typeof panel==="function")panel();});}catch(e){}
+ window.addEventListener("online",function(){vBad={};});}
 
 /* 그림: 이름으로 LESSON.arts를 찾는다 */
 function getArt(ref){if(!ref)return null;if(typeof ref==="string")return (L.arts||{})[ref]||null;return ref;}
@@ -1012,7 +1057,18 @@ function panel(){
    b.style.background=THEMES[nm][5];b.setAttribute("aria-pressed",String(nm===theme));ths.appendChild(b);});p.appendChild(ths);}
  p.appendChild(el("h2","","칭찬 효과(별·풍선·색종이)"));var r=el("div","rowp");
  [["켬",true],["끔",false]].forEach(function(o){var b=btn("",o[0],function(){fxOn=o[1];keep("ls-fx",fxOn?"1":"0");panel();if(fxOn)cheer(18);});b.setAttribute("aria-pressed",String(fxOn===o[1]));r.appendChild(b);});
- r.appendChild(btn("","✕ 닫기",function(){p.classList.remove("show");}));p.appendChild(r);
+ p.appendChild(r);
+ if(SY){p.appendChild(el("h2","","읽어 주는 목소리"));var va=vList(),vs=va.filter(function(v){return vScore(v)>0;}),cv=vBest();if(!vs.length)vs=va;vs=vs.slice(0,6);var g=el("div","rowp vcs");
+  var try_=function(){var w=sound,t=touched;sound=true;touched=true;say("안녕하세요. 이 목소리로 읽어 줄게요.");sound=w;touched=t;};
+  vs.forEach(function(v){var b=btn("",(vScore(v)>=70?"★ ":"")+vName(v),function(){vPick=v.voiceURI||v.name;keep("ls-voice",vPick);panel();try_();});
+   b.title=v.name;b.setAttribute("aria-pressed",String(v===cv));g.appendChild(b);});
+  if(vs.length)p.appendChild(g);
+  if(!vs.length)p.appendChild(el("p","vtip","이 기기에는 한국어 목소리가 없어요. 엣지(Edge)나 크롬에서 열어 보세요."));
+  else if(vScore(vs[0])<70)p.appendChild(el("p","vtip","💡 인터넷이 되는 곳에서 엣지(Edge)나 크롬으로 열면 더 자연스러운 목소리(★)가 나와요."));
+  var r2=el("div","rowp");r2.appendChild(el("span","","빠르기"));
+  [["천천히",0.8],["보통",1],["빠르게",1.15]].forEach(function(o){var b=btn("",o[0],function(){vRate=o[1];keep("ls-rate",String(vRate));panel();try_();});
+   b.setAttribute("aria-pressed",String(Math.abs(vRate-o[1])<0.01));r2.appendChild(b);});p.appendChild(r2);}
+ var r3=el("div","rowp");r3.style.justifyContent="flex-end";r3.appendChild(btn("","✕ 닫기",function(){p.classList.remove("show");}));p.appendChild(r3);
 }
 document.addEventListener("pointerdown",function(e){touched=true;if($("stage").contains(e.target))fresh=false;
  var p=$("panel");if(p.classList.contains("show")&&!p.contains(e.target)&&e.target!==$("deco")&&!$("deco").contains(e.target))p.classList.remove("show");},true);
@@ -1026,7 +1082,7 @@ $("home").onclick=function(){go(0);};$("prev").onclick=function(){go(cur-1);};$(
 $("redo").onclick=function(){render();};
 $("again").onclick=function(){if(!sound)fb("소리가 꺼져 있어요. 소리 버튼을 눌러 켜세요.","note",true);say(lastSay);};
 $("snd").onclick=function(){sound=!sound;if(!sound)hush();sndLabel();};
-$("deco").onclick=function(){var p=$("panel");if(p.classList.contains("show"))p.classList.remove("show");else{panel();p.classList.add("show");}};
+$("deco").onclick=function(){var p=$("panel");if(p.classList.contains("show"))p.classList.remove("show");else{panel();p.classList.add("show");p.style.maxHeight=Math.max(160,window.innerHeight-p.getBoundingClientRect().top-8)+"px";}};
 var LVMSG={1:"★ 쉽게: 보기를 줄이고, 틀리면 맞는 쪽을 알려 줘요.",2:"★★ 보통: 보기가 조금 늘어요.",3:"★★★ 도전: 보기가 모두 나오고 도움 표시가 없어요."};
 [].forEach.call(document.querySelectorAll("#lv button"),function(b){b.onclick=function(){var n=+b.dataset.lv,same=n===level;setLevel(n);try{sessionStorage.setItem(KEY+":lv",String(n));}catch(e){}
  if(!same){render();fb(LVMSG[n],"note",true);}};});
@@ -1036,7 +1092,7 @@ fs.onclick=function(){try{if(document.fullscreenElement||document.webkitFullscre
 if(L.contrast)document.body.classList.add("hc");
 if(L.startSilent)sound=false;sndLabel();
 (function(){var h=0,s=String(L.title||""),i,nm=keep("ls-theme:"+s);for(i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;
- setTheme(THEMES[nm]?nm:THEMES[L.theme]?L.theme:TN[h%TN.length]);if(keep("ls-fx")==="0")fxOn=false;if(L.contrast)$("deco").title="칭찬 효과";})();
+ setTheme(THEMES[nm]?nm:THEMES[L.theme]?L.theme:TN[h%TN.length]);if(keep("ls-fx")==="0")fxOn=false;if(L.contrast)$("deco").title="칭찬 효과·목소리";})();
 var lv0=L.level>=1&&L.level<=3?L.level:2;try{var lv1=parseInt(sessionStorage.getItem(KEY+":lv"),10);if(lv1>=1&&lv1<=3)lv0=lv1;}catch(e){}
 setLevel(lv0);
 try{var was=parseInt(sessionStorage.getItem(KEY),10);if(was>0&&was<steps.length)cur=was;}catch(e){}

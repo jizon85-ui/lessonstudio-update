@@ -1,8 +1,8 @@
 {
- "version": "2026.12.22.4",
+ "version": "2026.12.22.5",
  "exe": 2,
  "min_exe": 2,
- "notes": "자동 활동 추천이 과목·단원·학생에 따라 더 다양하게 나옴",
+ "notes": "읽어 주는 목소리가 더 자연스러워짐: 가장 자연스러운 목소리 자동 선택, 🎨 단추에서 목소리·빠르기 고르기",
  "files": {
   "studio.py": {
    "sha256": "f7df0eb839a00fb643841c34080922a1c0f21350c290dc38e382814835858d41",
@@ -17,8 +17,8 @@
    "size": 5322
   },
   "lesson_template.html": {
-   "sha256": "919dfd3008f60a3c5362bdb327f66b04371674eece25a87b3ff3069c7a9e1354",
-   "size": 90715
+   "sha256": "3b023fdef25044777366e1dc563e3e0f5de4c7d39b249c76d2e57dacdd09a7ff",
+   "size": 96932
   },
   "example_lesson.json": {
    "sha256": "17546c100bbf8b4b58555a1f6d56de675456cc70593c06aa0696694fe3d78a36",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "a6713d042b02e60433d9e5be5089b3f0986a209048765bcff75da54dbea019f4",
+   "sha256": "60dea9fe25e01184dc2e49b14c252d6098109015a7501c661aadd9a303d0a4d4",
    "size": 37
   },
   "art_library.json": {
