@@ -5,6 +5,7 @@
 """
 import copy
 import json
+import pathlib
 import re
 
 ENGINES = ("pick", "connect", "sort", "order", "mark", "color", "trace", "paste", "listen", "express", "compare", "math", "lab", "instrument", "video", "quiz", "review", "custom")
@@ -28,6 +29,49 @@ ENGINE_NAMES = {
     "compare": "바꿔 보고 비교", "math": "수학 문제 풀기", "lab": "모의 실험", "instrument": "악기 체험", "video": "영상 보기", "quiz": "퀴즈", "review": "정리", "custom": "새로 고안한 활동",
 }
 
+# ---------------------------------------------------------------- 미리 만든 재료
+# 삽화와 놀이 틀은 프로그램에 미리 들어 있다. AI는 이름과 내용만 적으면 되므로 그림(svg)이나 코드를 새로 쓰는 데 드는 출력이 줄어든다.
+# 파일이 없어도(업데이트 전의 옛 설치) 나머지 기능은 그대로 돌아간다.
+
+def _load(name):
+    try:
+        data = json.loads((pathlib.Path(__file__).resolve().parent / name).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+_ART, _KIT = _load("art_library.json"), _load("kits.json")
+LIB_ARTS = {k: v for k, v in (_ART.get("arts") or {}).items() if isinstance(v, str) and v.startswith("<svg")}
+LIB_GROUPS = {g: [n for n in names if n in LIB_ARTS] for g, names in (_ART.get("groups") or {}).items()}
+LIB_CREDIT = "삽화: Twemoji (c) Twitter, Inc. and other contributors, CC-BY 4.0 https://creativecommons.org/licenses/by/4.0/"
+KITS = {k: v for k, v in (_KIT.get("kits") or {}).items() if isinstance(v, dict) and v.get("js")}
+KIT_CSS = _KIT.get("css") or ""
+KIT_CODE = 11                       # 놀이 틀이 쓰는 custom 번호의 시작(AI가 쓰는 1~3과 겹치지 않게)
+KIT_NEEDS = {"shop": ("goods", 2), "steps": ("steps", 2), "reveal": ("choices", 2), "memory": ("pairs", 2), "collect": ("items", 2),
+             "switch": ("items", 2), "spin": ("items", 2), "decorate": ("stickers", 2)}
+ENGINE_NAMES.update({k: v.get("name") or k for k, v in KITS.items()})
+
+
+def lib_guide():
+    """수업 제작 지시문에 넣는 삽화 이름 목록."""
+    if not LIB_ARTS:
+        return ""
+    return ('- 미리 만든 삽화(반드시 먼저 쓴다): 원본 그림에 없는 사물·사람·기호가 필요하면 svg를 새로 그리지 말고 아래 이름을 "art":"사과"처럼 그대로 쓴다. '
+            'arts에 따로 정의하지 않아도 된다. 아래에 없는 것만 svg로 그린다. 교과서 원본 그림에 있는 대상은 원본을 잘라 쓰는 것이 먼저다.\n  '
+            + "\n  ".join("%s: %s" % (g, " ".join(names)) for g, names in LIB_GROUPS.items() if names))
+
+
+def kit_list():
+    """활동안 지시문에 넣는 놀이 틀 소개."""
+    if not KITS:
+        return ""
+    return ("준비된 놀이 틀(프로그램에 이미 만들어져 있어 내용만 채우면 되는 조작 활동. engine에 이름을 그대로 쓴다): "
+            + ", ".join("%s(%s: %s)" % (k, v.get("name"), v.get("plan")) for k, v in KITS.items()) + ". "
+            "새로 코드를 쓰는 custom은 이번 교과서의 특징을 살리는 대표 활동 하나면 충분하다. 그 밖에 준비된 틀에 없는 조작이 필요하면 "
+            "놀이 틀 가운데 맞는 것을 먼저 쓰고, 맞는 것이 없을 때만 custom을 더 쓴다. 놀이 틀도 차시 내용에 맞을 때만 고른다. ")
+
+
 # ---------------------------------------------------------------- 프롬프트
 
 def activity_count(profiles=None, writing=True):
@@ -43,10 +87,24 @@ TIME_RULE = (
 )
 
 
-def student_rule(profiles, n, writing=True):
-    """공통 활동을 바탕으로 하고, 학생 차이가 큰 부분만 맞춤 활동으로 더한다."""
+def student_rule(profiles, n, writing=True, stage="plan"):
+    """공통 활동을 바탕으로 하고, 학생 차이가 큰 부분만 맞춤 활동으로 더한다.
+
+    stage가 "build"이면 활동 종류와 대상은 활동안에서 이미 정해졌으므로, 내용을 채울 때 필요한 것만 짧게 준다.
+    """
     names = [p.get("학생") for p in (profiles or []) if p.get("학생")]
     lines = [TIME_RULE % n]
+    if stage == "build":
+        if writing:
+            lines.append("[글씨 쓰기] 따라쓰기(trace) 활동은 이번 차시의 핵심 낱말 2~3개를 rounds로 차례로 따라 쓰게 한다(쉬운 낱말부터, 한 낱말은 6자 이내).")
+        if names:
+            lines.append("[학생 맞춤] 활동마다 활동안의 for에 적힌 학생의 관찰 기록을 다시 읽고, 그 학생이 실제로 할 수 있는 조작·낱말 수준·좋아하는 것에 맞춰 "
+                         "문제와 보기, 힌트를 쓴다. 가장 어려워하는 학생 수준에 전체를 맞추지 않는다. "
+                         "화면 문구(제목·지시·힌트·칭찬)에는 학생 번호나 이름, 장애 유형을 쓰지 않는다. for는 교사만 보는 정보다.")
+        else:
+            lines.append("학생 관찰 기록이 없으므로 그림만 보고 누르는 쉬운 문제부터 스스로 판단해 적용하는 문제까지 난이도 폭을 넓게 둔다.")
+        lines.append("모든 활동은 같은 차시 목표와 같은 교과서 그림을 다룬다.")
+        return "\n".join(lines)
     lines.append("[공통 활동] 누구나 할 수 있는 조작은 학급 공통 활동으로 넣는다: 그림 선택하기(pick), 오려 붙여서 옮기기(paste), "
                  "선으로 연결하기(connect), 분류함에 담기(sort), 순서 놓기(order), 색칠하기(color), 표시하기(mark) 등. 이 가운데 과목과 차시에 맞는 것만 고른다(전부 넣지 않는다). "
                  "전개 활동의 절반 이상은 이런 공통 활동이다. "
@@ -94,8 +152,14 @@ SUBJECTS = {
 }
 
 
-def subject_rule(subject):
+def subject_rule(subject, stage="plan"):
     subject = (subject or "").strip()
+    if stage == "build":            # 활동 종류는 활동안에서 정해졌다. 과목 전체 목록을 다시 보내지 않는다
+        if subject in SUBJECTS:
+            return "[과목] %s. %s" % (subject, SUBJECTS[subject])
+        if subject and subject != SUBJECT_AUTO:
+            return "[과목] %s. 이 과목에서 학생이 실제로 익혀야 하는 행동을 중심으로 내용을 채운다." % subject
+        return "[과목] 교과서 자료를 보고 판단한 과목의 성격에 맞게 내용을 채운다. 교과서에 없는 사실이나 결과를 지어내지 않는다."
     head = ("[과목에 맞는 활동] 활동 종류는 과목의 성격과 이번 교과서 내용에 맞춰 고른다. 그림 속에서 무언가를 찾아 누르는 활동(mark)을 습관처럼 넣지 않는다. "
             "'찾기'가 이번 차시 목표와 직접 관련될 때만, 많아야 한 번 쓴다. 도입도 '그림에서 찾기'로 시작하지 않아도 된다. ")
     if subject in SUBJECTS:
@@ -123,6 +187,14 @@ VARIETY_RULE = (
     "⑤ 도입도 매번 같은 방식(가려진 그림 열기, 그림 하나 고르기)으로 하지 않는다. 이번 주제에 자연스러운 예상·발견 활동으로 한다." % MAX_CUSTOM
 )
 
+VARIETY_BUILD = (
+    "[활동의 깊이 · 반드시 지킨다] 활동의 종류와 순서는 교사가 확인한 활동안대로 한다. 활동마다 학습 역할이 다르게 내용을 채운다"
+    "(특징 발견 → 구별 → 직접 조작 → 생활 속 적용). 같은 그림을 다시 써도 하는 일이 깊어진다. "
+    "한 활동이 터치 한 번으로 끝나지 않게 문제 2~4개(rounds)나 여러 표적으로 충분히 해 보게 한다. "
+    "새로 고안한 활동(custom)의 새로움은 제목이나 배경이 아니라 학생이 실제로 하는 일에서 드러난다. "
+    "도입은 이번 주제에 자연스러운 예상·발견 활동으로 한다."
+)
+
 ENGINE_LIST = (
     'engine은 pick(그림 고르기), connect(선 긋기·짝짓기), sort(분류함에 담기), order(순서 배열), mark(장면 그림에서 해당하는 곳을 눌러 표시), color(색을 골라 손가락으로 문질러 칠하거나 칸을 눌러 채우는 진짜 색칠하기), '
     'trace(따라쓰기·따라 그리기), paste(오려 붙여 장면 완성), listen(소리·설명 듣고 알맞은 그림 고르기), '
@@ -141,7 +213,7 @@ def plan_format(n, has_students):
         '"do":"학생이 실제로 하는 일(무엇을 보고 무엇을 누르거나 옮기는지 구체적으로)"' + who + '} 정확히 %d개],' % n +
         '"signature":"대표 활동의 조작과 그 결과로 생기는 변화","review":"정리","quiz":"퀴즈","supports":"관찰에 맞춘 지원",'
         '"sources":"쓸 원본 그림과 대체 여부","must":"교사가 꼭 반영하라고 한 내용 각각을 어느 단계에 어떻게 넣었는지(없으면 빈 문자열)",'
-        '"images":[수업에 실제로 쓸 그림 번호, 최대 16개]}. ' + ENGINE_LIST +
+        '"images":[수업에 실제로 쓸 그림 번호, 최대 16개]}. JSON은 들여쓰기와 줄바꿈 없이 붙여 쓴다. ' + ENGINE_LIST + kit_list() +
         'activities 중 하나 이상 %d개 이하가 custom이고 signature는 그중 대표 활동을 설명한다. ' % MAX_CUSTOM +
         '자료 부족 시 {"error":"필요 자료"}.'
     )
@@ -231,8 +303,47 @@ WORKSHEET_RULE = ("[활동지 그대로 구현 · 최우선] 교사가 넣은 �
                   "도입·정리·퀴즈도 활동지의 내용과 낱말만으로 만든다. 활동지에 없는 주제를 끌어오지 않는다.")
 
 
-def schema_guide(n=MIN_ACTS):
-    return SCHEMA_GUIDE.replace("@@N@@", str(n))
+_ENTRY = re.compile(r"^  ([a-z]+)\s+\{")
+
+
+def schema_guide(n=MIN_ACTS, engines=None, lib=True):
+    """수업 JSON 형식 안내. engines를 주면 이번 수업에 쓰는 엔진의 설명만 넣는다(나머지는 보내지 않아 입력이 줄어든다)."""
+    want = None if engines is None else set(engines) | {"quiz", "review"}
+    head, _, js = SCHEMA_GUIDE.replace("@@N@@", str(n)).partition("\n\nCUSTOM_JS_n:")
+    out, keep = [], True
+    for line in head.split("\n"):
+        m = _ENTRY.match(line)
+        if m:
+            keep = want is None or m.group(1) in want
+        elif not line.startswith("          "):
+            keep = True
+        if keep:
+            out.append(line)
+        if m and m.group(1) == "custom":
+            for k, v in KITS.items():
+                if want is None or k in want:
+                    out.append('  %-7s %s. 이 틀의 코드는 프로그램에 있으므로 CUSTOM_JS를 쓰지 않는다' % (k, v.get("schema")))
+        if line.startswith("  (viewBox") and lib and lib_guide():
+            out.append(lib_guide())
+    text = "\n".join(out)
+    text = text.replace("- 실명·진단명을 어디에도 쓰지 않는다.",
+                        "- 수업 JSON은 들여쓰기와 줄바꿈 없이 한 줄로 붙여 쓴다. 같은 뜻의 문장을 항목마다 되풀이하지 않는다.\n- 실명·진단명을 어디에도 쓰지 않는다.")
+    if want is not None:
+        names = [e for e in ENGINES if e in want and e not in ("quiz", "review", "video")] + [k for k in KITS if k in want]
+        text = text.replace("- 엔진별 추가 항목(", "- 이번 수업에 쓸 수 있는 engine은 %s뿐이다(도입도 이 가운데에서 고른다).\n- 엔진별 추가 항목(" % ", ".join(names))
+        if "custom" not in want:    # 새로 쓰는 코드가 없으면 코드 구획과 코드 작성 안내를 보내지 않는다
+            a, b = text.index("===CUSTOM_JS_1==="), text.index("===END===")
+            return text[:a] + text[b:]
+    return text + "\n\nCUSTOM_JS_n:" + js
+
+
+def plan_engines(plan):
+    """활동안에서 고른 엔진. 엔진이 비어 있는 활동이 있으면 None(전부 안내)."""
+    acts = (plan or {}).get("activities") or []
+    engines = [a.get("engine") for a in acts if isinstance(a, dict)]
+    if not engines or not all(engines):
+        return None
+    return set(engines) | {"pick"} | ({"reveal"} & set(KITS))     # 도입에서 흔히 쓰는 것은 늘 안내한다
 
 
 def must_block(must, worksheet):
@@ -288,12 +399,13 @@ def build_prompt(grade, request, profiles, preferences, notes, plan, feedback, i
     else:
         parts.append("첨부 그림 없음. 필요한 그림은 arts에 단순한 svg로 직접 그린다.")
     n = len(plan.get("activities") or []) or activity_count(profiles, writing)
-    parts.append(subject_rule(subject))
-    parts.append(student_rule(profiles, n, writing))
+    engines = None if feedback else plan_engines(plan)   # 교사가 마지막에 바꿔 달라고 한 것이 있으면 모든 엔진을 안내한다
+    parts.append(subject_rule(subject, "build"))
+    parts.append(student_rule(profiles, n, writing, "build"))
     if not worksheet:
-        parts.append(VARIETY_RULE)
+        parts.append(VARIETY_BUILD)
         parts.append(QUALITY_RULE)
-    parts.append(schema_guide(n))
+    parts.append(schema_guide(n, engines))
     parts.append("마지막 점검: 전개 단계가 %d개이고 활동안과 같은 순서인지, 단계마다 학생이 하는 일이 서로 다른지, "
                  "교과서 원본 그림을 잘라 중심 자료로 썼는지, custom 단계마다 CUSTOM_JS 구획이 있는지 확인한 뒤 출력한다." % n)
     if must or worksheet:
@@ -313,8 +425,17 @@ def repair_steps_prompt(lesson, bad, missing, image_numbers):
         "고칠 단계: " + json.dumps(items, ensure_ascii=False),
         ("새로 추가할 단계: " + ", ".join(missing)) if missing else "",
         'JSON 하나만 출력한다. 형식: {"steps":[{"index":번호,"step":{고친 단계}}],"add":[{새 단계}],"arts":{새로 필요한 그림만}}',
-        schema_guide(max(MIN_ACTS, sum(1 for s in lesson["steps"] if s.get("phase") == "전개"))).split("CUSTOM_JS_n:")[0].split("수업 JSON:")[1],
+        schema_guide(max(MIN_ACTS, sum(1 for s in lesson["steps"] if s.get("phase") == "전개")),
+                     _repair_engines(lesson, bad, missing), lib=False).split("CUSTOM_JS_n:")[0].split("수업 JSON:")[1],
     ])
+
+
+def _repair_engines(lesson, bad, missing):
+    """고칠 단계에 필요한 엔진만. 알 수 없는 엔진이 섞였으면 None(전부 안내)."""
+    names = {lesson["steps"][i].get("kit") or lesson["steps"][i].get("engine") for i, _ in bad}
+    if not names or not all(n in ENGINES or n in KITS for n in names):
+        return None
+    return names | ({"pick"} if missing else set())
 
 
 def repair_json_prompt(broken, error):
@@ -538,8 +659,13 @@ class Checker:
                         del a["crop"]
                         self.fix("그림 '%s'의 잘못된 자르기 좌표를 지우고 전체 그림 사용" % name)
                 a.pop("svg", None)
+            elif _text(a.get("lib")) in LIB_ARTS:
+                self.arts[name] = {"lib": _text(a["lib"])}
             elif isinstance(a.get("svg"), str) and "<svg" in a["svg"].lower():
                 a["svg"] = sanitize_svg(a["svg"])
+            elif _text(a.get("lib")):
+                self.arts[name] = {"text": _text(a["lib"])}
+                self.fix("삽화 모음에 없는 그림 '%s'을 낱말 카드로 대신함" % _text(a["lib"]))
             elif _text(a.get("text")):
                 a["text"] = _text(a["text"])
             else:
@@ -558,6 +684,8 @@ class Checker:
             holder[key] = name
             self.check_arts()
             v = name
+        if isinstance(v, str) and v not in self.arts and v in LIB_ARTS:
+            self.arts[v] = {"lib": v}      # 미리 만든 삽화는 이름만 적어도 된다
         if not isinstance(v, str) or v not in self.arts:
             holder.pop(key, None)
             self.fix("정의되지 않은 그림 '%s' 참조 제거" % v)
@@ -583,6 +711,10 @@ class Checker:
     def step(self, s, has_js, nested=False):
         errs = []
         eng = s.get("engine")
+        if eng == "custom" and s.get("kit") in KITS:
+            eng = s["engine"] = s["kit"]
+        if eng in KITS:
+            return self.e_kit(s, eng)
         if eng not in ENGINES:
             return ["알 수 없는 engine '%s'" % eng]
         for k in ("title", "prompt", "hint", "praise"):
@@ -905,6 +1037,48 @@ class Checker:
         if not re.match(r"^https://[^\s\"'<>]+$", s["url"]) or not s.get("teacher"):
             errs.append("video 단계는 교사가 넣은 주소로 프로그램만 만들 수 있음. 다른 engine으로 바꿀 것")
 
+    def e_kit(self, s, kit):
+        """놀이 틀 단계: 내용(data)만 확인한다. 코드는 build_html이 넣는다."""
+        errs = []
+        if isinstance(s.get("data"), dict):         # data 안에 적어도 받아 준다
+            for k, v in s.pop("data").items():
+                s.setdefault(k, v)
+        for k in ("title", "prompt", "hint", "praise"):
+            if k in s:
+                s[k] = _text(s[k])
+        s["title"] = s.get("title") or ENGINE_NAMES[kit]
+        s["prompt"] = s.get("prompt") or s["title"]
+        for k in ("rounds", "code", "kit", "fallback"):
+            s.pop(k, None)
+        self._refs(s)
+        key, least = KIT_NEEDS.get(kit, ("", 0))
+        rows = [r for r in (s.get(key) if isinstance(s.get(key), list) else []) if isinstance(r, dict)]
+        if key:
+            s[key] = rows
+        if len(rows) < least:
+            errs.append("%s 단계에는 %s가 %d개 이상 필요" % (kit, key, least))
+        if kit in ("reveal", "decorate") and not s.get("art" if kit == "reveal" else "scene"):
+            errs.append("%s 단계에 바탕 그림(%s)이 없음" % (kit, "art" if kit == "reveal" else "scene"))
+        if kit == "reveal" and rows and not any(r.get("correct") in (True, "true", 1) for r in rows):
+            errs.append("정답(correct:true)이 표시된 보기가 없음")
+        if kit == "collect" and rows and not any(r.get("ok") in (True, "true", 1) for r in rows):
+            errs.append("담을 것(ok:true)이 하나도 없음")
+        if kit == "steps" and rows and len({json.dumps(r.get("art"), ensure_ascii=False) for r in rows}) < 2 and not any(r.get("text") for r in rows):
+            errs.append("steps 단계는 단계마다 달라지는 그림(art)이나 설명(text)이 필요")
+        return errs
+
+    def _refs(self, node):
+        """내용 안의 모든 그림 참조를 이름으로 통일한다."""
+        if isinstance(node, dict):
+            for key in ("art", "scene"):
+                if key in node:
+                    self.ref(node, key)
+            for v in node.values():
+                self._refs(v)
+        elif isinstance(node, list):
+            for v in node:
+                self._refs(v)
+
     def e_custom(self, s, errs, has_js):
         try:
             s["code"] = int(s.get("code") or 0)
@@ -1051,7 +1225,7 @@ def normalize_plan(plan):
             acts.append({"engine": "", "do": a.strip(), "for": "", "role": "", "fit": ""})
         elif isinstance(a, dict) and _text(a.get("do") or a.get("activity") or a.get("text")):
             eng = _text(a.get("engine"))
-            acts.append({"engine": eng if eng in ENGINES else "", "do": _text(a.get("do") or a.get("activity") or a.get("text")),
+            acts.append({"engine": eng if eng in ENGINES or eng in KITS else "", "do": _text(a.get("do") or a.get("activity") or a.get("text")),
                          "for": _text(a.get("for")), "role": _text(a.get("role")), "fit": _text(a.get("fit"))})
     if len(acts) < 3 or not _text(plan.get("goal")):
         raise ValueError("목표와 전개 활동이 필요합니다")
@@ -1082,6 +1256,25 @@ def build_html(template, lesson, images, js="", css=""):
         s.pop("for", None)
     if isinstance(js, str):
         js = {1: js}
+    js, css, kit_used = dict(js or {}), css or "", False
+    for s in lesson.get("steps", []):               # 놀이 틀 단계를 custom 단계로 바꾸고 미리 만든 코드를 넣는다
+        kit = s.get("engine")
+        if kit in KITS:
+            code = KIT_CODE + list(KITS).index(kit)
+            data = {k: s.pop(k) for k in list(s) if k not in ("phase", "engine", "title", "prompt", "hint", "praise")}
+            s.update(engine="custom", code=code, data=data, fallback=KITS[kit].get("fallback") or "선생님과 함께 그림을 보며 이야기해요.")
+            first = next((v for v in used_arts(data) if v), None)
+            if first:
+                s["art"] = first
+            js[code] = KITS[kit]["js"]
+            kit_used = True
+    if kit_used:
+        css = KIT_CSS + "\n" + css
+    lib_used = False
+    for a in (lesson.get("arts") or {}).values():   # 삽화 이름을 실제 그림으로 바꾼다
+        if isinstance(a, dict) and "lib" in a:
+            a["svg"] = LIB_ARTS.get(a.pop("lib"), "")
+            lib_used = True
     # 활동마다 따로 script로 넣어, 한 활동의 문법 오류가 다른 활동을 막지 않게 한다
     custom_js = "\n</script>\n<script>\n".join(
         "window.SIGNATURES[%d]=function(root,api,data){\n%s\n};" % (int(n), body.replace("</script", "<\\/script"))
@@ -1095,7 +1288,7 @@ def build_html(template, lesson, images, js="", css=""):
         "/*@@CUSTOM_CSS@@*/": re.sub(r"</style", "", css or "", flags=re.I),
     }
     html = re.sub("|".join(re.escape(k) for k in table), lambda m: table[m.group(0)], template)
-    return re.sub(r"(<head[^>]*>)", lambda m: m.group(1) + "\n" + CSP, html, count=1)
+    return re.sub(r"(<head[^>]*>)", lambda m: m.group(1) + "\n" + CSP + ("\n<!-- %s -->" % LIB_CREDIT if lib_used else ""), html, count=1)
 
 
 def teacher_guide(lesson):

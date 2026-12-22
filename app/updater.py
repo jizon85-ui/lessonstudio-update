@@ -80,7 +80,7 @@ def check(running_version, root, bundled_exe=0, base_url=None):
     """새 버전이 있으면 받아 두고 결과를 돌려준다.
 
     {"ready": 버전, "notes": 글} 새 버전을 받아 둠(다음 실행부터 적용) · {"notice": 글} 새 설치 파일 안내 · {} 할 일 없음.
-    인터넷이 안 되거나 저장소가 없으면 조용히 {}.
+    인터넷이 안 되거나 받다가 실패하면 {"failed": True}.
     """
     base_url = UPDATE_URL if base_url is None else base_url
     if not base_url:
@@ -120,5 +120,5 @@ def check(running_version, root, bundled_exe=0, base_url=None):
                 shutil.rmtree(old, ignore_errors=True)
         out.update(ready=version, notes=str(man.get("notes") or "")[:600])
     except Exception:
-        pass
+        out["failed"] = True      # 인터넷이 안 되거나 받다가 실패함(자동 확인에서는 조용히 넘어간다)
     return out
