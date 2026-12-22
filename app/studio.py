@@ -1929,6 +1929,24 @@ def apply_theme(win, tk, ttk):
     return style
 
 
+def set_icon(win, tk):
+    """창과 작업 표시줄의 아이콘. ico를 못 읽는 환경이면 그 안의 PNG 그림으로 대신한다."""
+    path = resource("icon.ico")
+    try:
+        win.iconbitmap(default=str(path))  # 나중에 뜨는 창에도 같은 아이콘
+        return
+    except Exception:
+        pass
+    try:
+        data = path.read_bytes()
+        start = data.rfind(b"\x89PNG")
+        if start >= 0:
+            win._icon = tk.PhotoImage(data=data[start:])
+            win.iconphoto(True, win._icon)
+    except Exception:
+        pass
+
+
 def main():
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
@@ -1941,12 +1959,14 @@ def main():
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
             pass
+        try:  # 작업 표시줄이 Python 그림이 아니라 수업공방 아이콘을 쓰게 한다
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("LessonStudio.Studio")
+        except Exception:
+            pass
     win = tk.Tk()
     win.title(APP)
-    try:
-        win.iconbitmap(str(resource("icon.ico")))
-    except Exception:
-        pass
+    set_icon(win, tk)
     zoom = max(1.0, min(2.5, win.winfo_fpixels("1i") / 96.0))
     width = min(int(980 * zoom), win.winfo_screenwidth() - 40)
     height = min(int(960 * zoom), win.winfo_screenheight() - 90)

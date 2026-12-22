@@ -1,12 +1,12 @@
 {
- "version": "2026.12.22.10",
+ "version": "2026.12.22.11",
  "exe": 2,
  "min_exe": 2,
- "notes": "앱 아이콘을 새 그림(칠판과 마우스 화살표, 별)으로 바꿈",
+ "notes": "아이콘이 어느 Windows에서나 보이게 파일 형식을 바꾸고, 작업 표시줄에도 수업공방 아이콘이 나오게 함",
  "files": {
   "studio.py": {
-   "sha256": "80b40f9fe113a5d13d1ce683d59d78029b32d6438aa943275e2138c1634a7775",
-   "size": 198886
+   "sha256": "4efa0eb41d12e2e4a5cb88169072c9a207a231a346b3793c50c88e61fe324083",
+   "size": 199648
   },
   "lesson_core.py": {
    "sha256": "361632e1872c76a110ae81e367eed1cf3085b488bc9f03c34712b73c3ffc81c9",
@@ -33,11 +33,11 @@
    "size": 2059
   },
   "icon.ico": {
-   "sha256": "561242b46d92a0f27e17b8e9460e60b6b4b309b442d6682c3d3834d709b03e71",
-   "size": 100388
+   "sha256": "72cdb88cdeac707155c102017aed15b64e8509bccd88a913faada30dafca4e7a",
+   "size": 167848
   },
   "version.json": {
-   "sha256": "0e74f3d8986d49eea757bf233529b2180b5b3a9be19405e756679bdd00c8c917",
+   "sha256": "168dd17efa3c8a87f67efbf1908c9c5f26d15d682dd8d9641950012f3295e059",
    "size": 38
   },
   "art_library.json": {
