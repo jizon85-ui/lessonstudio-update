@@ -1,16 +1,16 @@
 {
- "version": "2026.12.14.3",
+ "version": "2026.12.22.1",
  "exe": 2,
  "min_exe": 2,
- "notes": "새로 추가된 모델(GPT-6.3 Astra)을 계정에서 쓸 수 있는지 자동으로 다시 확인",
+ "notes": "수업을 만들 때 AI 사용량을 줄임: 미리 만든 삽화 531개와 놀이 틀 8개(가게 놀이, 차례로 해 보기, 짝 찾기 등)를 넣어 AI가 그림과 코드를 새로 쓰는 양을 줄임",
  "files": {
   "studio.py": {
    "sha256": "414576dbb6a5f8ba554530200a160608621c3140f25176c75a4b28382ece7c46",
    "size": 165586
   },
   "lesson_core.py": {
-   "sha256": "a987adcb1c768473418633c3e59179dc61b5f5ce546e9a01ccfcdc5b778171a7",
-   "size": 71590
+   "sha256": "be4c81e45fa8e9f89aa65da77339b6c0b606b898f409715a49bcd114b4279f10",
+   "size": 84236
   },
   "updater.py": {
    "sha256": "dec561e9c5f15a7ec81ac2b8257a11dabd8d6ac7958e276fe46363a54a7379c2",
@@ -25,8 +25,8 @@
    "size": 16347
   },
   "teaching.txt": {
-   "sha256": "ea2eaee06c48e1d81021c2283fcadf2ed6c7cf15ca55ee44ca2046424f29ec5c",
-   "size": 8047
+   "sha256": "923fa7f02229e4bc3312a0ac47b7da23960857410309ac9322a9136dd0e01817",
+   "size": 7634
   },
   "pdfpages.ps1": {
    "sha256": "a9fc800fa1a646e35ff8d6ee556d727fc86518824c7bc7ce87bf2821df078816",
@@ -37,8 +37,16 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "cd3036098d6f66962dc4ba5ed3f626b232dcc86bba8c4771aacdfb03421afb95",
+   "sha256": "bf1a1976f0b7a5e616af210fb67d5823d6319422b43326a3febf61a7b9e12726",
    "size": 37
+  },
+  "art_library.json": {
+   "sha256": "5ecf30349a550dc855ec56bae5d0759ae373297efb942bd199873434b9a7528a",
+   "size": 833132
+  },
+  "kits.json": {
+   "sha256": "56a7748d99b9745b7af9f9bc0dbc43d2a70f91f6dbdfdccb8455fdeeed8c021c",
+   "size": 19552
   }
  }
 }
