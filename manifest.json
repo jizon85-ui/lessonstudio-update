@@ -1,16 +1,16 @@
 {
- "version": "2026.12.22.2",
+ "version": "2026.12.22.3",
  "exe": 2,
  "min_exe": 2,
- "notes": "활동안을 화면에서 바로 고칠 수 있음(줄을 지우면 활동이 빠짐), 만든 수업 보관함(최근 15개), 같은 자료는 다시 읽지 않아 활동안을 다시 받을 때 빨라짐, 설정에 새 버전 확인과 바로 다시 열기, 좁은 창에서 글자가 잘리던 곳 고침",
+ "notes": "자동 활동 추천이 과목·단원·학생에 따라 더 다양하게 나옴",
  "files": {
   "studio.py": {
-   "sha256": "51abe19cfd3c9308f8342d69a7becbda6009a4ea3ae2af865377a01f0eb66a54",
-   "size": 184295
+   "sha256": "f7df0eb839a00fb643841c34080922a1c0f21350c290dc38e382814835858d41",
+   "size": 186075
   },
   "lesson_core.py": {
-   "sha256": "be4c81e45fa8e9f89aa65da77339b6c0b606b898f409715a49bcd114b4279f10",
-   "size": 84236
+   "sha256": "dc1de5f573f38c6e55937f053c75af23ed32aff2f2d72928174fa9cdaa797ab8",
+   "size": 85328
   },
   "updater.py": {
    "sha256": "d3de7e3be365e9a22071713c5e3c27067755fb4a1f2e5fdffbbf1c80d9fe8e00",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "b4397ac1a86e7935b6c0c5e8b54c80f9cd085707b40614d5883389228343a587",
+   "sha256": "ec7dacef93ff7c6539e148badda6bf5ae0e13401f0970592fb136b8abe2bae27",
    "size": 37
   },
   "art_library.json": {
@@ -47,6 +47,10 @@
   "kits.json": {
    "sha256": "56a7748d99b9745b7af9f9bc0dbc43d2a70f91f6dbdfdccb8455fdeeed8c021c",
    "size": 19552
+  },
+  "activity_mix.py": {
+   "sha256": "229cc1d0a61a774d3eeb7665d37b7fd0a5bf4557b4e47b5e43b996c74a9b55bc",
+   "size": 38568
   }
  }
 }

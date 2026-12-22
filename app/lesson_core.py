@@ -8,6 +8,8 @@ import json
 import pathlib
 import re
 
+import activity_mix
+
 ENGINES = ("pick", "connect", "sort", "order", "mark", "color", "trace", "paste", "listen", "express", "compare", "math", "lab", "instrument", "video", "quiz", "review", "custom")
 ROUND_ENGINES = ("pick", "connect", "sort", "order", "mark", "color", "trace", "paste", "listen", "express", "compare", "math", "lab", "instrument")
 INSTRUMENTS = {"janggu": ("덩", "쿵", "덕", "기덕"), "buk": ("둥", "딱"), "drum": ("쿵", "탁", "치"),
@@ -107,7 +109,8 @@ def student_rule(profiles, n, writing=True, stage="plan"):
         return "\n".join(lines)
     lines.append("[공통 활동] 누구나 할 수 있는 조작은 학급 공통 활동으로 넣는다: 그림 선택하기(pick), 오려 붙여서 옮기기(paste), "
                  "선으로 연결하기(connect), 분류함에 담기(sort), 순서 놓기(order), 색칠하기(color), 표시하기(mark) 등. 이 가운데 과목과 차시에 맞는 것만 고른다(전부 넣지 않는다). "
-                 "전개 활동의 절반 이상은 이런 공통 활동이다. "
+                 "전개 활동의 절반 이상은 학급 모두가 함께 하는 공통 활동(for 모두)이다. 공통 활동이라고 고르기·연결·분류만 늘어놓지 않는다. "
+                 "과목의 중심 활동(수학의 문제 풀기, 과학의 실험, 음악의 악기 체험 등)도 누구나 눌러서 할 수 있으므로 공통 활동으로 삼는다. "
                  "공통 활동도 문제 수와 내용을 충분히 채워 단순하지 않게 한다.")
     if writing:
         lines.append("[글씨 쓰기 · 교사가 선택함] 전개 활동 중 하나는 따라쓰기(trace)다. 이번 차시의 핵심 낱말 2~3개를 rounds로 차례로 따라 쓰게 한다"
@@ -184,7 +187,9 @@ VARIETY_RULE = (
     "③ 한 활동이 터치 한 번으로 끝나지 않게 한다. 고르기·듣고 고르기·연결·표시는 문제 2~4개(rounds)나 여러 표적으로 충분히 해 보게 한다. "
     "④ 적어도 하나는 준비된 틀에 없는 방식으로 새로 고안한 활동(custom)이며, 그중 이번 교과서의 특징을 가장 잘 살리는 하나가 대표 활동이다. "
     "새로움은 제목이나 배경이 아니라 학생이 실제로 하는 일에서 드러난다. 준비된 틀로 담기 어려운 학생 맞춤 활동이 더 있으면 custom을 최대 %d개까지 쓴다. "
-    "⑤ 도입도 매번 같은 방식(가려진 그림 열기, 그림 하나 고르기)으로 하지 않는다. 이번 주제에 자연스러운 예상·발견 활동으로 한다." % MAX_CUSTOM
+    "⑤ 도입도 매번 같은 방식(가려진 그림 열기, 그림 하나 고르기)으로 하지 않는다. 이번 주제에 자연스러운 예상·발견 활동으로 한다. "
+    "⑥ 과목이 다르면 활동의 짜임도 달라야 한다. 어느 과목에나 쓸 수 있는 고르기·연결·분류에 주제 그림만 바꿔 끼운 수업은 실패다. "
+    "전개의 절반 이상은 이 과목에서만 하는 일(국어의 듣고 말하기, 수학의 세고 셈하기, 과학의 실험, 사회의 상황 속 행동, 음악의 연주, 미술의 칠하고 꾸미기 등)이다." % MAX_CUSTOM
 )
 
 VARIETY_BUILD = (
@@ -370,11 +375,16 @@ def plan_prompt(grade, request, profiles, history, preferences, notes, image_lab
     if image_labels:
         parts.append("첨부 그림: " + ", ".join(image_labels))
     n = activity_count(profiles, writing)
-    parts.append(subject_rule(subject))
+    source = "%s\n%s" % (request or "", notes or "")
+    guess, guessed = activity_mix.resolve_subject(subject, source)      # 과목을 고르지 않았으면 자료에서 짐작한 과목의 안내만 보낸다
+    parts.append(subject_rule(guess if guessed else subject))
     parts.append(student_rule(profiles, n, writing))
     if not worksheet:
         parts.append(VARIETY_RULE)
         parts.append(QUALITY_RULE)
+    mix = activity_mix.mix_rule(subject, source, profiles, n, writing, worksheet)
+    if mix:
+        parts.append(mix)
     parts.append(plan_format(n, bool(profiles)))
     if must or worksheet:
         parts.append("다시 확인: 맨 위의 최우선 지시를 모두 반영했는지 점검하고, must 항목에 반영한 위치를 적는다.")

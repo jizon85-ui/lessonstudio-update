@@ -1476,10 +1476,37 @@ class Job:
                 continue
             if plan.get("error"):
                 raise RuntimeError("자료가 더 필요합니다: " + str(plan["error"]))
-            return plan
+            return self.widen(plan, text, images)
         raise RuntimeError("AI가 보낸 활동안을 읽지 못했습니다(약속한 형식과 다르게 답했어요).\n"
                            "한 번 더 눌러 다시 만들어 주세요. 계속 그러면 ‘설정’에서 빠르기를 ‘균형’으로 올리거나 다른 AI로 바꿔 보세요.\n\n"
                            "(자세한 내용: %s)" % last)
+
+    def auto_mode(self):
+        """교사가 활동을 따로 고르거나 적지 않았는가(자동 추천)."""
+        prefs = self.preferences or ""
+        picked = prefs and ("수업에 넣고 싶은 활동: %s ·" % AUTO_ACTIVITY not in prefs or " / " in prefs.split("\n")[0]
+                            or "교사가 직접 적은 활동" in prefs)
+        return not (picked or self.must or self.worksheet)
+
+    def widen(self, plan, text, images):
+        """자동 추천인데 활동안이 단조롭거나 과목과 맞지 않으면 한 번만 다시 짜게 한다. 다시 짠 것이 더 나을 때만 바꾼다."""
+        if not self.auto_mode():
+            return plan
+        source = "%s\n%s" % (self.request or "", self.notes or "")
+        issues = core.activity_mix.variety_issues(plan, self.subject, source, self.writing)
+        if not issues:
+            return plan
+        self.log("활동이 더 다양해지게 활동안을 한 번 다듬는 중…")
+        try:
+            raw = self.timed("활동안", "plan", text + "\n직전에 낸 활동안: " + json.dumps({"activities": plan["activities"]}, ensure_ascii=False)
+                             + "\n이 활동안은 다음이 부족하다: " + "; ".join(issues) + ". 부족한 점을 고친 활동안을 같은 형식의 JSON 하나로 다시 출력한다.", images)
+            again = core.normalize_plan(core.parse_json_loose(raw))
+        except (ValueError, RuntimeError, TimeoutError):
+            return plan
+        if again.get("error") or len(core.activity_mix.variety_issues(again, self.subject, source, self.writing)) >= len(issues):
+            return plan
+        self.report.append("활동안을 더 다양하게 한 번 다듬음")
+        return again
 
     def chosen(self, plan):
         """수업 제작 단계에 보낼 그림: 활동안이 고른 것만. 없으면 앞에서부터 몇 장."""
