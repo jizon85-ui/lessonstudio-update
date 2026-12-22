@@ -1,20 +1,20 @@
 {
- "version": "2026.12.22.11",
+ "version": "2026.12.22.12",
  "exe": 2,
  "min_exe": 2,
- "notes": "아이콘이 어느 Windows에서나 보이게 파일 형식을 바꾸고, 작업 표시줄에도 수업공방 아이콘이 나오게 함",
+ "notes": "새 버전 자동 받기와 수동 확인이 겹치거나 창을 두 개 열어도 오류가 나지 않게 하고, 이미 받은 버전은 다시 받지 않게 함",
  "files": {
   "studio.py": {
-   "sha256": "4efa0eb41d12e2e4a5cb88169072c9a207a231a346b3793c50c88e61fe324083",
-   "size": 199648
+   "sha256": "dbcf3e0f2bff6d38eccb04ed17a08484724fdb4d387dc2246690c2a3a6caa57e",
+   "size": 199843
   },
   "lesson_core.py": {
    "sha256": "361632e1872c76a110ae81e367eed1cf3085b488bc9f03c34712b73c3ffc81c9",
    "size": 85533
   },
   "updater.py": {
-   "sha256": "d3de7e3be365e9a22071713c5e3c27067755fb4a1f2e5fdffbbf1c80d9fe8e00",
-   "size": 5322
+   "sha256": "3f9d133a423d7aa261882d5b6ee07fbc263fee09f5ba20353b658713bada0ba4",
+   "size": 9727
   },
   "lesson_template.html": {
    "sha256": "4ef52b5d8df5228ed4f330a29adfc86c3ec3e4222242a06caedd2662e145c4a1",
@@ -37,7 +37,7 @@
    "size": 167848
   },
   "version.json": {
-   "sha256": "168dd17efa3c8a87f67efbf1908c9c5f26d15d682dd8d9641950012f3295e059",
+   "sha256": "9907a41635e1f7b35822fa912c4af6c5081aa63b6c0b0649ff82ddfaeebe451c",
    "size": 38
   },
   "art_library.json": {
