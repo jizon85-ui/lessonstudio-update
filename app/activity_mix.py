@@ -292,6 +292,25 @@ TRAITS = [
     ("정리좋아", r"(정리|분류|줄 ?세우기|나누기)(를|을)? ?(매우 |아주 |특히 )?(좋아|잘|즐)",
      "정리·분류를 좋아함 → 나누어 담기(sort)를 이 학생 맞춤으로 넣는다", {"sort": 2}, True),
 ]
+# AI에 관찰 원문 대신 보내는 '수업 지원 정보'. 여기 적힌 문장만 나가므로 학생이 적힌 글·장애 유형이 섞여 나갈 수 없다.
+SUPPORT = {
+    "말": "말로 답하기 어려워 그림·낱말을 골라 답함", "보기": "작은 것을 보기 어려워 큰 그림과 뚜렷한 색 대비가 필요함",
+    "듣기": "소리만으로는 알기 어려워 그림·글자 단서가 필요함", "손": "끌기보다 한 번 누르기가 편하고 누르는 곳이 커야 함",
+    "도움": "도움이 많이 필요해 누르면 바로 반응이 오는 활동이 맞음", "집중": "한 활동이 짧고 변화가 바로 보여야 함",
+    "못읽음": "글자를 아직 읽기 어려워 그림·소리 단서가 필요함", "읽음": "낱말이나 문장을 읽음",
+    "못씀": "글씨 쓰기가 어려움", "씀": "낱말을 따라 쓰거나 씀", "수": "수를 세거나 셈을 함", "말잘함": "말로 묻고 답할 수 있음",
+    "스스로": "이해한 활동은 스스로 해냄", "순서": "정해진 차례와 반복되는 방식이 편함", "소리좋아": "소리·음악 활동을 좋아함",
+    "소리예민": "큰 소리에 예민함", "그리기좋아": "색칠·그리기·만들기를 좋아함", "맞추기좋아": "퍼즐·맞추기를 좋아함",
+    "정리좋아": "정리·분류를 좋아함",
+}
+SUPPORT_NONE = "따로 읽어 낸 지원 정보 없음. 큰 그림·짧은 안내·단순한 터치로 시작"
+SUPPORT_LIKE = "좋아하는 소재: "
+# 좋아하는 것은 사람 이름 같은 낱말이 나가지 않게 이 목록에 있는 것만 보낸다
+INTERESTS = ("공룡 자동차 기차 지하철 버스 비행기 로봇 동물 강아지 고양이 토끼 물고기 곤충 나비 바다 우주 자연 식물 나무 과일 간식 과자 요리 "
+             "축구 야구 농구 수영 운동 체육 게임 만화 캐릭터 인형 풍선 비눗방울 물놀이 모래놀이 숫자 한글 동화책 그림책 사진 영상 춤추기 산책").split()
+ABLE = {"읽음", "씀", "수", "말잘함", "스스로"}
+NOT_ABLE = re.compile(r"^(할|쓸|읽을|셀|답할)? ?(수|줄|지|기)?(는|가|도|를)? ?(없|못|모르|모른|않|어렵|어려|힘들)")
+NOT_HARD = re.compile(r"^(지|지는|움이|움은|움|워하지|어하지|워하지는|어하지는)? ?(없|않)")
 NEGATE = re.compile(r"^.{0,3}(하지 않|지 않|하지는 않|안 ?함|안 ?한다|않)")
 LIKES = re.compile(r"([가-힣A-Za-z0-9]{1,10})(?:을|를|이|가) ?(?:매우 |아주 |특히 |제일 |가장 )?좋아(?!하지 않)")
 LIKE_SKIP = ("것", "거", "활동", "수업", "친구", "선생님", "교사", "이것", "그것", "색칠", "그리기", "꾸미기", "만들기", "미술", "소리", "음악",
@@ -333,6 +352,39 @@ def content_lens(text):
     return [(e, label) for _, e, label in found[:3]]
 
 
+def trait_keys(text):
+    """관찰 글에서 읽어 낸 특성 이름들(TRAITS 순서). '읽을 수 없다', '어렵지 않다'처럼 뒤집힌 말은 뺀다."""
+    keys = []
+    for key, pattern, _, _, like in TRAITS:
+        if {"읽음": "못읽음", "씀": "못씀", "말잘함": "말"}.get(key) in keys:
+            continue
+        for m in re.finditer(pattern.replace("어렵", "어(?:렵|려)"), text):      # 어렵다·어려움·어려워함
+            rest = text[m.end():m.end() + 12]
+            if (like and NEGATE.match(rest)) or (key in ABLE and NOT_ABLE.match(rest)) or (key not in ABLE and not like and NOT_HARD.match(rest)):
+                continue
+            keys.append(key)
+            break
+    return keys
+
+
+def support_info(kind, observation):
+    """장애 유형·관찰 원문을 정해진 수업 지원 문장 목록으로 바꾼다. 원문에서 가져오는 것은 수의 범위·보기 수(숫자)뿐이다."""
+    text = "%s\n%s" % (kind or "", observation or "")
+    out = [SUPPORT[k] for k in trait_keys(text)]
+    m = re.search(r"(?<!\d)(\d{1,3})까지[^.\n]{0,8}?(?:세|셀|셈|센|읽)(?!.{0,6}(?:없|못|않|어렵|어려|힘들))", text)
+    if m:
+        out.append("수는 %s까지 다룸" % m.group(1))
+    m = re.search(r"보기(?:를|가)? ?([2-5])개|([2-5])개 (?:중|가운데)", text)
+    if m:
+        out.append("보기 %s개 정도가 알맞음" % (m.group(1) or m.group(2)))
+    joint = r"(?:을|를|이|가|과|와|이랑|랑|이나|나|하고|,|·) ?"
+    likes = [w for w in INTERESTS if re.search(r"(?<![가-힣])%s%s(?:[가-힣]{1,6}%s){0,3}(?:매우 |아주 |특히 |제일 |가장 )?좋아(?!하지 ?(?:않|못))"
+                                              % (w, joint, joint), text)][:3]
+    if likes:
+        out.append(SUPPORT_LIKE + ", ".join(likes))
+    return out or [SUPPORT_NONE]
+
+
 def student_traits(profiles):
     """학생별 맞춤 방향과 학급 전체의 engine 가중치를 관찰 기록에서 읽어 낸다."""
     lines, weights = [], {}
@@ -341,24 +393,25 @@ def student_traits(profiles):
         text = "%s %s" % (p.get("특성") or "", p.get("관찰") or "")
         if not name:
             continue
-        tips, seen = [], set()
-        for key, pattern, tip, boost, like in TRAITS:
-            m = re.search(pattern, text)
-            if not m or (NEGATE.match(text[m.end():m.end() + 8]) and like):
+        support = p.get("수업 지원")      # 원문 대신 정해진 문장만 받은 학생
+        keys = trait_keys(text) if support is None else [k for k, line in SUPPORT.items() if line in support]
+        tips = []
+        for key, _, tip, boost, _ in TRAITS:
+            if key not in keys:
                 continue
-            pair = {"읽음": "못읽음", "씀": "못씀", "말잘함": "말"}.get(key)
-            if pair in seen:
-                continue
-            seen.add(key)
             if len(tips) < 3:
                 tips.append(tip)
                 for engine, w in boost.items():
                     weights[engine] = weights.get(engine, 0) + w
         likes = [w for w in LIKES.findall(p.get("관찰") or "") if w not in LIKE_SKIP][:2]
+        for line in support or []:
+            if line.startswith(SUPPORT_LIKE):
+                likes = line[len(SUPPORT_LIKE):].split(", ")[:2]
         if likes:
             tips.append("좋아하는 것(%s) → 교과서 내용을 벗어나지 않는 범위에서 이 학생 맞춤 활동의 문제 소재나 칭찬 말에 한 번 살린다" % ", ".join(likes))
         if not tips:
-            tips.append("관찰 기록에서 잘하는 것 하나와 어려워하는 것 하나를 찾아, 잘하는 것으로 참여하는 맞춤 활동을 정한다")
+            tips.append("큰 그림·짧은 안내·단순한 터치로 시작하고, 쉬운 문제에서 조금씩 어려워지게 한다" if support is not None else
+                        "관찰 기록에서 잘하는 것 하나와 어려워하는 것 하나를 찾아, 잘하는 것으로 참여하는 맞춤 활동을 정한다")
         lines.append("- %s: %s" % (name, " / ".join(tips)))
     return lines, {e: max(-1.0, min(3.0, w)) for e, w in weights.items()}
 

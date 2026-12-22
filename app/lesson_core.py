@@ -100,7 +100,7 @@ def student_rule(profiles, n, writing=True, stage="plan"):
         if writing:
             lines.append("[글씨 쓰기] 따라쓰기(trace) 활동은 이번 차시의 핵심 낱말 2~3개를 rounds로 차례로 따라 쓰게 한다(쉬운 낱말부터, 한 낱말은 6자 이내).")
         if names:
-            lines.append("[학생 맞춤] 활동마다 활동안의 for에 적힌 학생의 관찰 기록을 다시 읽고, 그 학생이 실제로 할 수 있는 조작·낱말 수준·좋아하는 것에 맞춰 "
+            lines.append("[학생 맞춤] 활동마다 활동안의 for에 적힌 학생의 정보를 다시 읽고, 그 학생이 실제로 할 수 있는 조작·낱말 수준·좋아하는 것에 맞춰 "
                          "문제와 보기, 힌트를 쓴다. 가장 어려워하는 학생 수준에 전체를 맞추지 않는다. "
                          "화면 문구(제목·지시·힌트·칭찬)에는 학생 번호나 이름, 장애 유형을 쓰지 않는다. for는 교사만 보는 정보다.")
         else:
@@ -122,7 +122,7 @@ def student_rule(profiles, n, writing=True, stage="plan"):
                   "- 여러 학생이 함께 할 수 있는 활동은 겹쳐서 하나로 넣고, for에 \"모두\" 또는 해당 학생들을 쉼표로 적는다.",
                   "- 공통 활동만으로는 능력을 다 쓰지 못하는 학생이나 공통 활동이 어려운 학생이 있으면, 그 학생(들)의 능력에 맞춘 활동을 더한다. "
                   "가장 어려워하는 학생 수준에 전체를 맞추지 않는다. 일부 학생에게 어렵거나 쉬운 활동이 있어도 된다. 교사가 넘기거나 도움 단계를 바꾼다.",
-                  "- 모든 학생에게 자기가 해낼 수 있는 활동이 둘 이상 있게 한다. 실제 관찰 기록을 근거로 정한다.",
+                  "- 모든 학생에게 자기가 해낼 수 있는 활동이 둘 이상 있게 한다. 위 학생 정보를 근거로 정한다.",
                   "- 화면 문구(제목·지시·힌트·칭찬)에는 학생 번호나 이름, 장애 유형을 쓰지 않는다. for는 교사만 보는 정보다."]
     else:
         lines.append("학생 관찰 기록이 없으므로 그림만 보고 누르는 쉬운 활동부터 스스로 판단해 적용하는 활동까지 난이도 폭을 넓게 둔다.")
@@ -360,12 +360,18 @@ def must_block(must, worksheet):
     return parts
 
 
+def students_part(profiles):
+    """지시문에 넣는 학생 정보. 활동안·수업 제작 두 단계가 똑같이 쓴다."""
+    head = "학생별 관찰 " if any("관찰" in p for p in profiles) else "학생별 수업 지원 정보(개인을 알 수 없게 간추림. 여기 없는 특성은 짐작하지 않는다) "
+    return head + json.dumps(profiles, ensure_ascii=False)
+
+
 def plan_prompt(grade, request, profiles, history, preferences, notes, image_labels, must="", worksheet=False, writing=True, subject=""):
     parts = ["대상 " + (grade or "특수학교 초6")] + must_block(must, worksheet)
     if request:
         parts.append("요청 " + request)
     if profiles:
-        parts.append("학생별 관찰 " + json.dumps(profiles, ensure_ascii=False))
+        parts.append(students_part(profiles))
     if history:
         parts.append("직전 차시 학생 행동 " + json.dumps(history, ensure_ascii=False))
     if preferences:
@@ -396,7 +402,7 @@ def build_prompt(grade, request, profiles, preferences, notes, plan, feedback, i
     if request:
         parts.append("요청 " + request)
     if profiles:
-        parts.append("학생별 관찰 " + json.dumps(profiles, ensure_ascii=False))
+        parts.append(students_part(profiles))
     if preferences:
         parts.append(preferences)
     if notes:

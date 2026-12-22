@@ -1,16 +1,16 @@
 {
- "version": "2026.12.22.12",
+ "version": "2026.12.22.13",
  "exe": 2,
  "min_exe": 2,
- "notes": "새 버전 자동 받기와 수동 확인이 겹치거나 창을 두 개 열어도 오류가 나지 않게 하고, 이미 받은 버전은 다시 받지 않게 함",
+ "notes": "학생 자료를 가져올 때 누구의 자료인지 직접 고르고, AI에는 관찰 원문 대신 수업 지원 정보만 보냄(원문은 그 수업만 골라 미리 본 뒤)",
  "files": {
   "studio.py": {
-   "sha256": "dbcf3e0f2bff6d38eccb04ed17a08484724fdb4d387dc2246690c2a3a6caa57e",
-   "size": 199843
+   "sha256": "0dbadb7cc98ec74f3ece5247028d159692dd2f4823daa41d9edcd0317ac42a18",
+   "size": 214215
   },
   "lesson_core.py": {
-   "sha256": "361632e1872c76a110ae81e367eed1cf3085b488bc9f03c34712b73c3ffc81c9",
-   "size": 85533
+   "sha256": "6970b8136214a76a2695f4d4d57cd43f806a815656c111acbbb00c850d7fc890",
+   "size": 85831
   },
   "updater.py": {
    "sha256": "3f9d133a423d7aa261882d5b6ee07fbc263fee09f5ba20353b658713bada0ba4",
@@ -37,7 +37,7 @@
    "size": 167848
   },
   "version.json": {
-   "sha256": "9907a41635e1f7b35822fa912c4af6c5081aa63b6c0b0649ff82ddfaeebe451c",
+   "sha256": "271ce579d4cec9be72d6630c90ee97a554c00e6603d3270bafe127c93813c26e",
    "size": 38
   },
   "art_library.json": {
@@ -49,8 +49,8 @@
    "size": 19552
   },
   "activity_mix.py": {
-   "sha256": "229cc1d0a61a774d3eeb7665d37b7fd0a5bf4557b4e47b5e43b996c74a9b55bc",
-   "size": 38568
+   "sha256": "4c5985ae1847b775b94b3266311e9c09f178fcc16c7b9e9ea52ddd9d6dbf512c",
+   "size": 43014
   },
   "studio_look.py": {
    "sha256": "6ae6ac3d81a2fc82bb8dfeedf8474c76489b0695c31f40539bdfa3fcbbf3d567",
