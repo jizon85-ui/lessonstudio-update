@@ -1,20 +1,20 @@
 {
- "version": "2026.12.22.11",
+ "version": "2026.12.22.14",
  "exe": 2,
  "min_exe": 2,
- "notes": "아이콘이 어느 Windows에서나 보이게 파일 형식을 바꾸고, 작업 표시줄에도 수업공방 아이콘이 나오게 함",
+ "notes": "수업을 만드는 중에도 다른 수업을 또 만들 수 있음: 한 번에 2개까지 함께 만들고 더 넣으면 줄 서서 기다림, 수업마다 진행·그만두기·저장 단추",
  "files": {
   "studio.py": {
-   "sha256": "4efa0eb41d12e2e4a5cb88169072c9a207a231a346b3793c50c88e61fe324083",
-   "size": 199648
+   "sha256": "68c89387b56ecd18940e60265e97b9db7b3f267619b195d4e594af5fd1e4c467",
+   "size": 238026
   },
   "lesson_core.py": {
-   "sha256": "361632e1872c76a110ae81e367eed1cf3085b488bc9f03c34712b73c3ffc81c9",
-   "size": 85533
+   "sha256": "6970b8136214a76a2695f4d4d57cd43f806a815656c111acbbb00c850d7fc890",
+   "size": 85831
   },
   "updater.py": {
-   "sha256": "d3de7e3be365e9a22071713c5e3c27067755fb4a1f2e5fdffbbf1c80d9fe8e00",
-   "size": 5322
+   "sha256": "3f9d133a423d7aa261882d5b6ee07fbc263fee09f5ba20353b658713bada0ba4",
+   "size": 9727
   },
   "lesson_template.html": {
    "sha256": "4ef52b5d8df5228ed4f330a29adfc86c3ec3e4222242a06caedd2662e145c4a1",
@@ -37,7 +37,7 @@
    "size": 167848
   },
   "version.json": {
-   "sha256": "168dd17efa3c8a87f67efbf1908c9c5f26d15d682dd8d9641950012f3295e059",
+   "sha256": "ad7921cf0aef082638e5abcfab28f5375c3b17c53cceda0ecb57de5150a4517e",
    "size": 38
   },
   "art_library.json": {
@@ -49,8 +49,8 @@
    "size": 19552
   },
   "activity_mix.py": {
-   "sha256": "229cc1d0a61a774d3eeb7665d37b7fd0a5bf4557b4e47b5e43b996c74a9b55bc",
-   "size": 38568
+   "sha256": "4c5985ae1847b775b94b3266311e9c09f178fcc16c7b9e9ea52ddd9d6dbf512c",
+   "size": 43014
   },
   "studio_look.py": {
    "sha256": "6ae6ac3d81a2fc82bb8dfeedf8474c76489b0695c31f40539bdfa3fcbbf3d567",

@@ -8,6 +8,7 @@
 - 응답을 스트리밍으로 받아 진행 상황을 보여 준다.
 """
 import base64
+import contextlib
 import io
 import json
 import mimetypes
@@ -700,9 +701,68 @@ def unmask_names(text, profiles):
     return text
 
 
-def profiles_for_ai(profiles):
-    return [{"학생": "학생%d" % i, "특성": p["kind"], "관찰": mask_names(p["observation"], profiles)}
+CONTACT = re.compile(r"[0-9]{6} ?- ?[0-9]{7}|(?<![0-9])0[0-9]{1,2}[-. ]?[0-9]{3,4}[-. ]?[0-9]{4}(?![0-9])|[\w.+-]+@[\w-]+\.[\w.]+")
+
+
+def profiles_for_ai(profiles, raw=False):
+    """AI에 보낼 학생 정보. 기본은 정해진 '수업 지원' 문장만, raw면 장애 특성·관찰 원문(이름·연락처는 가림)."""
+    def clean(text):
+        return CONTACT.sub("(가림)", mask_names(text, profiles))
+    return [{"학생": "학생%d" % i, "특성": clean(p["kind"]), "관찰": clean(p["observation"])} if raw else
+            {"학생": "학생%d" % i, "수업 지원": core.activity_mix.support_info(p["kind"], p["observation"])}
             for i, p in enumerate(profiles, 1) if p["kind"] or p["observation"]]
+
+
+def students_preview(payload):
+    """AI에 보낼 학생 정보를 교사가 읽기 쉽게 보여 준다. payload에 있는 내용을 빠짐없이 그대로 적는다."""
+    blocks = []
+    for p in payload:
+        if "수업 지원" in p:
+            blocks.append(p["학생"] + "\n" + "\n".join("  · " + s for s in p["수업 지원"]))
+        else:
+            blocks.append("%s\n  장애 특성: %s\n  관찰: %s" % (p["학생"], p["특성"] or "(없음)", (p["관찰"] or "(없음)").replace("\n", "\n        ")))
+    return "\n\n".join(blocks) or "보낼 학생 정보가 없습니다."
+
+
+def apply_import(items):
+    """자료에서 읽은 학생들을 교사가 고른 대로만 저장한다. 하나라도 문제가 있으면 아무것도 저장하지 않는다.
+
+    items: [{"name","kind","notes","choice"}], choice는 기존 학생의 id(정수) / "new" / "skip".
+    자동으로 짝짓지 않는다. (저장한 학생 id 목록)을 돌려준다.
+    """
+    done = []
+    with contextlib.closing(profile_db()) as db, db:
+        for r in items:
+            choice, name, kind = r.get("choice"), r["name"].strip(), r["kind"].strip()
+            if choice == "skip":
+                continue
+            if choice == "new":
+                pid = db.execute("INSERT INTO profiles(kind,observation) VALUES(?,?)", (kind, r["notes"])).lastrowid
+                old_name = ""
+            elif isinstance(choice, int):
+                pid = choice
+                row = db.execute("SELECT p.kind,p.observation,COALESCE(n.name,'') FROM profiles p LEFT JOIN import_names n ON n.id=p.id "
+                                 "WHERE p.id=?", (pid,)).fetchone()
+                if not row:
+                    raise ValueError("고른 학생을 찾지 못했어요. 창을 닫고 다시 가져와 주세요.")
+                old_name, notes = row[2].strip(), r["notes"]
+                if name and old_name and name != old_name:      # 다른 이름은 등록된 이름이 아니라서 가려지지 않으므로 글에 남기지 않는다
+                    notes = notes.replace(name, "학생")
+                lines = row[1].splitlines()
+                known = {re.sub(r"\s+", " ", x).strip() for x in lines}
+                for x in notes.splitlines():
+                    key = re.sub(r"\s+", " ", x).strip()
+                    if key and key not in known:
+                        known.add(key)
+                        lines.append(x)
+                db.execute("UPDATE profiles SET kind=?,observation=? WHERE id=?", (row[0] or kind, "\n".join(lines), pid))
+            else:
+                raise ValueError("‘어떻게 할까요’를 아직 고르지 않은 자료가 있어요.")
+            if name and not old_name:
+                db.execute("INSERT OR REPLACE INTO import_names(id,name) VALUES(?,?)", (pid, name))
+            if pid not in done:
+                done.append(pid)
+    return done
 
 
 # ---------------------------------------------------------------- 학생 자료에서 가져오기 (AI를 쓰지 않고 이 PC에서만 읽는다)
@@ -1446,7 +1506,8 @@ class Job:
     """한 차시를 만드는 데 필요한 것들을 묶는다. ask: (stage, text, images) -> 응답 글"""
 
     def __init__(self, ask, grade="", request="", profiles=None, preferences="", notes="", pictures=None, flags=None, log=None,
-                 must="", worksheet=False, writing=True, subject="", video=""):
+                 must="", worksheet=False, writing=True, subject="", video="", roster=None):
+        self.roster = roster or []      # 이 수업을 만들 때의 학생 명단. 나중에 학생을 더하거나 지워도 학생N이 다른 학생으로 바뀌지 않게 한다
         self.writing, self.subject, self.video = writing, subject, video
         self.ask, self.grade, self.request = ask, grade, request
         self.must, self.worksheet = must, worksheet
@@ -2602,6 +2663,8 @@ def main():
                         if value.get("ready"):
                             messagebox.showinfo(APP, "새 버전 %s을(를) 받았습니다.\n아래쪽 ‘지금 다시 열어 새 버전 쓰기’를 누르거나 수업공방을 닫았다가 열면 적용됩니다.%s"
                                                 % (value["ready"], ("\n\n바뀐 점: " + value["notes"]) if value.get("notes") else ""))
+                        elif value.get("busy"):
+                            messagebox.showinfo(APP, "다른 곳에서 새 버전을 받는 중입니다. 잠시 뒤 다시 확인해 주세요.")
                         elif value.get("failed"):
                             messagebox.showinfo(APP, "새 버전을 확인하지 못했습니다. 인터넷 연결을 확인하고 잠시 뒤 다시 해 주세요.\n"
                                                      "(학교 인터넷이 github 주소를 막고 있으면 확인할 수 없습니다)")
@@ -3362,9 +3425,9 @@ def main():
         d.configure(background=BG, padx=18, pady=16)
         d.transient(win)
         d.grab_set()
-        ttk.Label(d, text="이 PC의 Windows 사용자 계정에 저장돼요. 장애 특성과 관찰은 수업 제작 시 연결한 AI에 전달됩니다.\n"
-                          "이름은 AI로 보내지 않으며, 관찰 글 안에 이름이 있으면 ‘학생1’ 같은 번호로 바꿔 보냅니다.\n"
-                          "개별화교육계획·평가자료 파일을 이 창에 끌어다 놓거나 ‘자료에서 가져오기’를 누르면 학생이 추가됩니다.",
+        ttk.Label(d, text="이 PC의 Windows 사용자 계정에 저장돼요. AI에는 장애 특성과 관찰 글을 그대로 보내지 않고, ‘큰 그림이 필요함’ 같은 수업 지원 정보만 보냅니다.\n"
+                          "이름은 보내지 않습니다. 원문이 꼭 필요한 수업은 첫 화면에서 그때만 고를 수 있어요.\n"
+                          "개별화교육계획·평가자료 파일을 이 창에 끌어다 놓거나 ‘자료에서 가져오기’를 누르면, 어느 학생의 자료인지 고른 뒤 저장합니다.",
                   style="Small.TLabel", justify="left").pack(anchor="w")
         pane = ttk.Frame(d)
         pane.pack(fill="both", expand=True, pady=8)
@@ -3447,7 +3510,9 @@ def main():
             files = [str(f) for f in files or ()]
             if not files:
                 return
-            added, problems, long_ones, last = 0, [], 0, None
+            if keep_edits():
+                reload(current[0])
+            items, problems = [], []
             for f in files:
                 try:
                     if Path(f).suffix.lower() not in IMPORT_EXT:
@@ -3455,23 +3520,135 @@ def main():
                     n, k, o, cut = student_from_text(student_file_text(f), Path(f).stem)
                     if not o.strip():
                         raise ValueError("읽을 수 있는 글이 없어요. (그림으로 된 문서일 수 있어요)")
-                    last = write_profile(None, k, o, n)
-                    added, long_ones = added + 1, long_ones + cut
+                    items.append({"file": Path(f).name, "name": n, "kind": k, "notes": o, "cut": cut, "choice": None})
                 except Exception as error:
                     problems.append("%s: %s" % (Path(f).name, str(error)[:120] or "읽지 못했어요."))
-            if added:
-                reload(last)
-                refresh()
-            parts = []
-            if added:
-                parts.append("학생 %d명을 가져왔어요. 파일 하나를 학생 한 명으로 넣었습니다.\n"
-                             "내용을 확인하고 수업과 관계없는 부분은 지운 뒤 ‘저장’을 눌러 주세요.\n"
-                             "전화번호·주소·보호자 줄은 넣지 않았어요." % added)
-            if long_ones:
-                parts.append("내용이 긴 자료 %d개는 앞부분 %d자까지만 넣었어요." % (long_ones, IMPORT_MAX))
             if problems:
-                parts.append("가져오지 못한 파일\n" + "\n".join(problems))
-            messagebox.showinfo("자료에서 가져오기", "\n\n".join(parts), parent=d)
+                messagebox.showinfo("자료에서 가져오기", "가져오지 못한 파일\n" + "\n".join(problems), parent=d)
+            if items:
+                choose_students(items)
+
+        def choose_students(items):
+            """읽은 자료마다 기존 학생에 더하기 / 새 학생 / 빼기를 교사가 고른다. 고르기 전에는 저장하지 않는다."""
+            roster = load_profiles()
+            w = tk.Toplevel(d)
+            w.title("누구의 자료인지 고르기")
+            fit(w, 860, 580)
+            w.configure(background=BG, padx=18, pady=16)
+            w.transient(d)
+            w.grab_set()
+            ttk.Label(w, text="자료마다 어떻게 할지 골라 주세요. 프로그램이 대신 짝짓지 않습니다.\n"
+                              "전화번호·주소·보호자 줄은 뺐고, 긴 자료는 앞부분 %d자까지만 읽었어요." % IMPORT_MAX,
+                      style="Small.TLabel", justify="left").pack(anchor="w")
+            foot2 = ttk.Frame(w)
+            foot2.pack(side="bottom", fill="x", pady=(8, 0))
+            table = ttk.Treeview(w, columns=("file", "name", "todo"), show="headings", height=6, selectmode="browse")
+            for key, title, width in (("file", "자료", 270), ("name", "자료 속 이름", 110), ("todo", "어떻게 할까요", 400)):
+                table.heading(key, text=title)
+                table.column(key, width=int(width * zoom))
+            table.pack(fill="x", pady=8)
+            hint = tk.StringVar()
+            ttk.Label(w, textvariable=hint, style="Small.TLabel", justify="left").pack(anchor="w")
+            how = tk.StringVar()
+            opts = ttk.Frame(w)
+            opts.pack(fill="x", pady=(4, 8))
+            who = ttk.Combobox(opts, state="readonly", values=[
+                "학생 %d · %s%s" % (i, p["name"] or "이름 없음", " · " + " ".join((p["kind"] + " " + p["observation"]).split())[:34])
+                for i, p in enumerate(roster, 1)])
+            link = ttk.Radiobutton(opts, text="이미 있는 학생에 더하기", variable=how, value="link")
+            link.grid(row=0, column=0, sticky="w")
+            who.grid(row=0, column=1, sticky="we", padx=(8, 0))
+            ttk.Radiobutton(opts, text="새 학생으로 만들기", variable=how, value="new").grid(row=1, column=0, sticky="w", pady=2)
+            ttk.Radiobutton(opts, text="가져오지 않기", variable=how, value="skip").grid(row=2, column=0, sticky="w")
+            opts.columnconfigure(1, weight=1)
+            if not roster:
+                link.state(["disabled"])
+                who.state(["disabled"])
+            preview = tk.Text(w, height=6, font=("맑은 고딕", 10), wrap="word", borderwidth=0, padx=8, pady=6, state="disabled")
+            preview.pack(fill="both", expand=True)
+            at = [0]
+
+            def todo(r):
+                c = r["choice"]
+                if isinstance(c, int):
+                    i = next(i for i, p in enumerate(roster) if p["id"] == c)
+                    return "학생 %d · %s에 더하기" % (i + 1, roster[i]["name"] or "이름 없음")
+                return {"new": "새 학생으로 만들기", "skip": "가져오지 않기"}.get(c, "← 골라 주세요")
+
+            def paint(i):
+                r = items[i]
+                table.item(str(i), values=(r["file"], r["name"] or "(못 찾음)", todo(r)))
+
+            def pick(*_):
+                at[0] = i = int(table.selection()[0])
+                r, c = items[i], items[i]["choice"]
+                how.set("link" if isinstance(c, int) else c or "")
+                who.set("")
+                if isinstance(c, int):
+                    who.current(next(k for k, p in enumerate(roster) if p["id"] == c))
+                same = [k for k, p in enumerate(roster, 1) if r["name"] and p["name"] == r["name"]]
+                hint.set("참고: 이름이 같은 학생이 있어요 (%s). 같은 학생이 맞는지 확인하고 골라 주세요." % ", ".join("학생 %d" % k for k in same) if same
+                         else "이름이 같은 학생은 없어요. 이름 없이 등록한 학생일 수도 있으니 확인하고 골라 주세요." if roster else "아직 등록한 학생이 없어요.")
+                preview.configure(state="normal")
+                preview.delete("1.0", "end")
+                preview.insert("1.0", ("장애 특성: %s\n\n" % r["kind"] if r["kind"] else "") + r["notes"])
+                preview.configure(state="disabled")
+
+            def chosen(*_):
+                r = items[at[0]]
+                if how.get() == "link":
+                    r["choice"] = roster[who.current()]["id"] if who.current() >= 0 else None
+                else:
+                    who.set("")
+                    r["choice"] = how.get() or None
+                paint(at[0])
+
+            def chosen_who(*_):
+                how.set("link")
+                chosen()
+
+            def finish():
+                waiting = [i for i, r in enumerate(items) if r["choice"] is None]
+                if waiting:
+                    table.selection_set(str(waiting[0]))
+                    table.see(str(waiting[0]))
+                    messagebox.showinfo(APP, "아직 고르지 않은 자료가 %d개 있어요.\n자료마다 기존 학생 · 새 학생 · 가져오지 않기 중 하나를 골라 주세요." % len(waiting), parent=w)
+                    return
+                names_of = {p["id"]: p["name"] for p in roster}
+                odd = ["· %s의 ‘%s’ → 등록된 ‘%s’" % (r["file"], r["name"], names_of[r["choice"]]) for r in items
+                       if isinstance(r["choice"], int) and r["name"] and names_of[r["choice"]] and r["name"] != names_of[r["choice"]]]
+                if odd and not messagebox.askyesno(APP, "이름이 서로 다른 학생에 더하려고 해요.\n\n" + "\n".join(odd) + "\n\n같은 학생이 맞나요?", parent=w):
+                    return
+                fresh = [r["name"] for r in items if r["choice"] == "new" and r["name"]]
+                twice = sorted({n for n in fresh if fresh.count(n) > 1 or n in names_of.values()})
+                if twice and not messagebox.askyesno(APP, "이름이 같은 학생이 따로 하나 더 생겨요: %s\n\n서로 다른 학생이 맞나요?" % ", ".join(twice), parent=w):
+                    return
+                try:
+                    saved = apply_import(items)
+                except (ValueError, sqlite3.Error) as exc:
+                    messagebox.showerror(APP, "저장하지 못했어요. 바뀐 내용은 없습니다.\n\n%s" % exc, parent=w)
+                    return
+                leave()
+                if saved:
+                    reload(saved[-1])
+                    refresh()
+                    messagebox.showinfo("자료에서 가져오기", "학생 %d명의 자료를 저장했어요.\n수업과 관계없는 부분은 지운 뒤 ‘저장’을 눌러 주세요." % len(saved), parent=d)
+
+            def leave():
+                w.destroy()
+                d.grab_set()
+            for i in range(len(items)):
+                table.insert("", "end", iid=str(i))
+                paint(i)
+            table.bind("<<TreeviewSelect>>", pick)
+            who.bind("<<ComboboxSelected>>", chosen_who)
+            how_boxes = [c for c in opts.winfo_children() if isinstance(c, ttk.Radiobutton)]
+            for c in how_boxes:
+                c.configure(command=chosen)
+            table.selection_set("0")
+            w.protocol("WM_DELETE_WINDOW", leave)
+            ttk.Button(foot2, text="고른 대로 저장", command=finish, style="Accent.TButton").pack(side="right")
+            ttk.Button(foot2, text="취소", command=leave).pack(side="right", padx=6)
 
         def pick_import():
             import_files(filedialog.askopenfilenames(parent=d, title="학생 자료 (개별화교육계획·평가자료)", filetypes=[
@@ -3508,6 +3685,58 @@ def main():
         ttk.Button(bar2, text="저장", command=save).pack(side="right", padx=6)
         reload()
 
+    send_raw = tk.BooleanVar(value=False)      # 설정에 저장하지 않는다. 수업을 만들 때마다 다시 골라야 한다
+
+    def preview_students(payload, raw, ask_first=False, lessons=1):
+        """AI에 보낼 학생 정보를 그대로 보여 준다. ask_first면 'raw'(보내기) / 'safe'(원문 빼기) / None(취소)을 돌려준다."""
+        d = tk.Toplevel(win)
+        d.title("AI에 보낼 학생 정보")
+        fit(d, 700, 520)
+        d.configure(background=BG, padx=18, pady=16)
+        d.transient(win)
+        d.grab_set()
+        answer = [None]
+        head = ("장애 특성과 관찰 글의 원문이 아래 그대로 AI에 전달됩니다.\n등록한 이름과 연락처는 가렸지만, 다른 사람 이름이나 학교 이름이 남아 있지 않은지 읽어 봐 주세요."
+                if raw else "원문 대신 아래의 수업 지원 정보만 AI에 전달됩니다. 관찰 글에서 이 PC가 골라낸 것이에요.")
+        ttk.Label(d, text=head + "\n활동안을 짤 때와 수업을 완성할 때 똑같이 이 내용만 보냅니다."
+                  + (" (이번에 만드는 수업 %d개 모두)" % lessons if lessons > 1 else ""), style="Small.TLabel", justify="left").pack(anchor="w")
+
+        def pick(value):
+            answer[0] = value
+            d.destroy()
+        line = ttk.Frame(d)
+        line.pack(side="bottom", fill="x", pady=(8, 0))
+        if ask_first:
+            ttk.Button(line, text="이 원문을 보내기", command=lambda: pick("raw")).pack(side="right")
+            ttk.Button(line, text="원문 빼고 만들기", command=lambda: pick("safe"), style="Accent.TButton").pack(side="right", padx=6)
+            ttk.Button(line, text="취소", command=d.destroy).pack(side="right")
+        else:
+            ttk.Button(line, text="닫기", command=d.destroy, style="Accent.TButton").pack(side="right")
+        t = tk.Text(d, wrap="word", font=("맑은 고딕", 11), padx=12, pady=10, borderwidth=0, spacing1=2)
+        t.pack(fill="both", expand=True, pady=(8, 0))
+        t.insert("1.0", students_preview(payload))
+        t.configure(state="disabled")
+        win.wait_window(d)
+        return answer[0]
+
+    def students_to_send(profiles, lessons=1):
+        """이번 수업에 쓸 학생 정보. 원문을 골랐으면 미리보기에서 한 번 더 확인한다. 취소하면 None."""
+        safe = profiles_for_ai(profiles)
+        if not send_raw.get() or not safe:
+            return safe
+        payload = profiles_for_ai(profiles, raw=True)
+        answer = preview_students(payload, True, True, lessons)
+        if answer is None:
+            return None
+        send_raw.set(False)      # 다음 수업은 다시 기본(지원 정보만)
+        return payload if answer == "raw" else safe
+
+    def show_students():
+        try:
+            preview_students(profiles_for_ai(load_profiles(), send_raw.get()), send_raw.get())
+        except sqlite3.Error:
+            messagebox.showinfo(APP, "학생 설정을 열어 저장 상태를 확인하세요.")
+
     def show_rules():
         d = tk.Toplevel(win)
         d.title("항상 적용되는 기본 제작 지침")
@@ -3521,7 +3750,9 @@ def main():
     line = tk.Frame(row, background=THEME["card"])
     line.pack(fill="x")
     button(line, "학생 설정", student_dialog, style="Card.TButton").pack(side="left")
-    button(line, "기본 지침 보기", show_rules, style="Card.TButton").pack(side="left", padx=8)
+    button(line, "AI에 보낼 내용", show_students, style="Card.TButton").pack(side="left", padx=8)
+    button(line, "기본 지침", show_rules, style="Card.TButton").pack(side="left")
+    ttk.Checkbutton(row, text="이번 수업만 관찰 원문도 보내기 (미리보기 후)", variable=send_raw, style="Card.TCheckbutton").pack(anchor="w", pady=(6, 0))
 
     # --- 만들고 있는 수업(작업마다 한 줄: 진행·그만두기·활동안 보기·저장). 만드는 수업이 있을 때만 보인다
     task_panel = ttk.Frame(foot)
@@ -3777,7 +4008,8 @@ def main():
         if not t or not t.plan or t.state in ("run", "wait"):
             return
         job, plan = t.job, t.plan
-        profiles = load_profiles()
+        known = {p["name"] for p in job.roster}      # 활동안을 받은 뒤 등록한 학생 이름도 가린다
+        profiles = job.roster + [p for p in load_profiles() if p["name"] not in known]
         edited = plan_edited()
         if edited:      # 교사가 활동안 글을 직접 고쳤으면 그 글을 활동안으로 쓴다
             try:
@@ -3800,7 +4032,7 @@ def main():
             t.models = {k: v for k, v in t.models.items() if k == "활동안"}
             lesson, js, css = job.build(plan, feedback)
             html = job.html(lesson, js, css)
-            guide = unmask_names(core.teacher_guide(lesson), load_profiles()) if job.profiles else ""
+            guide = unmask_names(core.teacher_guide(lesson), job.roster) if job.profiles else ""
             name = core.lesson_filename(job.subject, job.unit, job.period, job.content or lesson.get("title"))
             with file_lock:
                 keep_last(html, guide, name)
@@ -3928,6 +4160,9 @@ def main():
                     return
                 settings["save_dir"] = out_dir
                 save_settings(settings)
+                students = students_to_send(profiles, len(periods))
+                if students is None:
+                    return
                 unit_label = want_unit and (want_unit + ("단원" if want_unit.isdigit() else ""))
                 prefs = mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles)
 
@@ -3947,13 +4182,13 @@ def main():
                         log("── %d차시 (%d/%d) 시작" % (p, k + 1, len(periods)))
                         head = " ".join(x for x in (unit_label, "%d차시" % p) if x)
                         ask_text = "[%s] %s\n%s" % (head, topic, core.period_rule(periods, k))
-                        job = Job(ask, want_grade, mask_names(ask_text, profiles), profiles_for_ai(profiles), prefs, notes, pictures, flags, log,
-                                  mask_names(must_text, profiles), want_sheet, want_writing, want_subject, want_video)
+                        job = Job(ask, want_grade, mask_names(ask_text, profiles), students, prefs, notes, pictures, flags, log,
+                                  mask_names(must_text, profiles), want_sheet, want_writing, want_subject, want_video, profiles)
                         try:
                             plan = job.plan(load_history())
                             lesson, js, css = job.build(plan, "")
                             html = job.html(lesson, js, css)
-                            guide = unmask_names(core.teacher_guide(lesson), load_profiles()) if job.profiles else ""
+                            guide = unmask_names(core.teacher_guide(lesson), job.roster) if job.profiles else ""
                             name = core.lesson_filename(want_subject, want_unit, str(p), lesson.get("title") or topic)
                             path = Path(out_dir) / (name + ".html")
                             n = 2
@@ -3997,6 +4232,9 @@ def main():
                 submit(t, work_many, done_many, "%d개 차시를 차례로 만드는 중… (한 차시씩 이어서 만듭니다)" % len(periods))
                 return t
 
+        students = students_to_send(profiles)
+        if students is None:
+            return
         prefs_one = mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles)
 
         task_no[0] += 1
@@ -4008,15 +4246,15 @@ def main():
             notes, pictures, told = load_sources(paths, log)
             for line in told:
                 log(line)
-            job = Job(ask, want_grade, mask_names((("[%s] " % where) if where else "") + topic, profiles), profiles_for_ai(profiles), prefs_one,
-                      notes, pictures, flags, log, mask_names(must_text, profiles), want_sheet, want_writing, want_subject, want_video)
+            job = Job(ask, want_grade, mask_names((("[%s] " % where) if where else "") + topic, profiles), students, prefs_one,
+                      notes, pictures, flags, log, mask_names(must_text, profiles), want_sheet, want_writing, want_subject, want_video, profiles)
             job.unit, job.period, job.content = want_unit, want_period, topic
             t.job = job
             return job.plan(load_history())
 
         def done(plan):
             t.plan, t.state, t.result, t.built, t.saved = plan, "plan", None, False, False
-            t.shown, t.text, t.wishes, t.typed = unmask_names(core.plan_text(plan), load_profiles()), None, set(), ""
+            t.shown, t.text, t.wishes, t.typed = unmask_names(core.plan_text(plan), t.job.roster), None, set(), ""
             t.ready_at = time.strftime("%H:%M")
             if active_tasks():      # 다른 수업을 아직 만드는 중이면 화면을 바꾸지 않고 알리기만 한다
                 status.set("‘%s’ 활동안이 준비됐어요. 아래 줄의 ‘활동안 보기’를 누르면 확인할 수 있어요." % t.title)
