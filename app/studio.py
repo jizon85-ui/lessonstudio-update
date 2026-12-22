@@ -58,7 +58,8 @@ SPEEDS = {
     "꼼꼼하게": {"plan": ("sonnet", "medium"), "build": ("opus", "medium")},
 }
 DEFAULTS = {"provider": "Claude", "speed": "빠르게 (권장)", "timeout_min": 15, "grade": "초6",
-            "plan_model": "", "plan_effort": "", "build_model": "", "build_effort": "", "gemini_model": "", "gpt_model": ""}
+            "plan_model": "", "plan_effort": "", "build_model": "", "build_effort": "", "gemini_model": "", "gpt_model": "",
+            "parallel": 2}
 GRADES = ["초1", "초2", "초3", "초4", "초5", "초6", "중학생", "고등학생", "전공과"]
 KINDS = ["자폐성 장애", "발달장애", "지적장애", "지체장애", "청각장애", "시각장애", "중복장애"]
 
@@ -1602,6 +1603,31 @@ class Job:
         return core.build_html(resource("lesson_template.html").read_text(encoding="utf-8"), lesson, images, js, css)
 
 
+class Task:
+    """만들고 있는 수업 하나. 입력은 시작할 때 복사해 두므로, 만드는 동안 화면의 자료·주제·학생을 바꿔도 다른 수업과 섞이지 않는다.
+
+    state: wait(줄 서서 기다림) · run(만드는 중) · plan(활동안 준비됨) · done(완성) · fail(만들지 못함) · stop(그만둠)
+    kind: one(활동안을 확인하고 완성하는 수업 하나) · many(여러 차시를 이어서 만들기)
+    """
+
+    def __init__(self, no, title, kind="one"):
+        self.no, self.title, self.kind = no, title, kind
+        self.state, self.label, self.note, self.detail, self.usual, self.error = "wait", "", "", "", "", ""
+        self.cancel = threading.Event()
+        self.since = self.work = self.after = self.sig = None
+        self.provider, self.opts, self.models = "", {}, {}
+        self.job = self.plan = self.result = None
+        self.shown, self.text, self.wishes, self.typed, self.ready_at, self.folder = "", None, set(), "", "", ""
+        self.built = self.saved = self.stopping = self.limit = False
+
+
+def limit_hit(message):
+    """오류 글이 AI 계정의 사용량 한도 때문으로 보이는가. (늘 붙는 ‘한도를 확인해 주세요’ 안내 문장은 빼고 본다)"""
+    text = re.sub(r"[^\n.]*한도[^\n.]*확인해 주세요\.?", " ", str(message or "")).lower()
+    return bool(re.search(r"usage limit|rate.?limit|limit reached|limit exceeded|hit your [\w ]{0,20}limit|exceeded your|quota|\b429\b|"
+                          r"too many requests|resource.?exhausted|한도에 도달|한도를 (넘|초과)|사용량.{0,6}초과", text))
+
+
 def example_html():
     data = json.loads(resource("example_lesson.json").read_text(encoding="utf-8"))
     core.validate_lesson(data["lesson"], [])
@@ -2078,11 +2104,9 @@ def main():
         return b
 
     # --- 작업 실행
-    active = {"provider": provider.get()}
-
     def busy(work, done, label):
+        """계정 연결·로그아웃처럼 끝날 때까지 화면을 잠그는 일. (수업 만들기는 아래 submit으로 따로 돌린다)"""
         cancel.clear()
-        active["provider"] = provider.get()
         busy_since[0] = time.time()
         for w in widgets:
             w.state(["disabled"])
@@ -2197,7 +2221,8 @@ def main():
         """기다리는 동안 말풍선의 병아리 자리에 새싹이 꽃으로 자란다(0.7초마다 그림 한 장만 바꾼다)."""
         if not tip_icon:
             return
-        step = 1 + int((time.time() - busy_since[0]) / 0.7) % 4 if busy_since[0] else 0
+        since = busy_since[0] or min([t.since for t in tasks if t.state == "run" and t.since] or [0])
+        step = 1 + int((time.time() - since) / 0.7) % 4 if since else 0
         if step != grown[0]:
             grown[0] = step
             img = icon("grow%d" % step if step else "chick", studio_look.TIP[0])
@@ -2224,8 +2249,301 @@ def main():
         cancel_button.state(["disabled"])
         if not archive_list():
             last_button.state(["disabled"])
+        bar_on[0] = False
+        draw_tasks()
+        sync_view()
+
+    # --- 수업 만들기 작업: 여러 수업을 함께 만든다(정한 수까지 함께, 나머지는 줄 서서 기다린다)
+    tasks, rows, popups = [], {}, []
+    task_no, hold, showing, bar_on, panel_on = [0], [False], [False], [False], [False]
+    source_lock, file_lock = threading.Lock(), threading.Lock()
+
+    def run_limit():
+        try:
+            return max(1, min(3, int(settings.get("parallel") or 2)))
+        except (TypeError, ValueError):
+            return 2
+
+    def active_tasks():
+        return [t for t in tasks if t.state in ("run", "wait")]
+
+    def popup(func):
+        """알림·저장 창은 하나씩 차례로 띄운다. 창이 떠 있는 동안에도 다른 수업의 진행 표시는 계속 움직인다."""
+        popups.append(func)
+        win.after(10, drain)
+
+    def drain():
+        if showing[0]:
+            return
+        showing[0] = True
+        try:
+            while popups:
+                popups.pop(0)()
+        finally:
+            showing[0] = False
+
+    def asker(t):
+        """이 수업만의 AI 호출·진행 알림. 시작할 때 복사해 둔 AI·설정(t.provider, t.opts)을 쓴다."""
+        def tlog(msg):
+            events.put(("tlog", t, msg))
+
+        def progress(kind, tail, chars):
+            if kind == "start":
+                text = "AI가 자료를 읽는 중…"
+            elif kind == "think":
+                text = "AI가 생각하는 중…" + (" (%d자 작성)" % chars if chars else "")
+            elif kind == "retry":
+                text = "AI 서버가 바빠 다시 시도하는 중…"
+            else:
+                titles = re.findall(r'"title"\s*:\s*"([^"]{1,30})"', tail)
+                text = "쓰는 중 · %d자%s" % (chars, (" · " + titles[-1]) if titles else "")
+            events.put(("tdetail", t, text))
+
+        def ask(stage, text, images):
+            if t.cancel.is_set():
+                raise Cancelled()
+            who, opts = t.provider, t.opts
+            model, effort = stage_model(opts, "plan" if stage == "plan" else "build")
+            if stage == "fix":      # 고치는 일은 수업을 만든 모델에게 맡기되 빨리 끝나게 한다
+                effort = stage_model(opts, "plan")[1]
+            limit = max(3, int(opts.get("timeout_min") or 15)) * 60
+            func = {"Claude": ask_claude, "ChatGPT": ask_codex, "Gemini": ask_gemini}[who]
+            system = resource("teaching.txt").read_text(encoding="utf-8-sig")
+            if who == "ChatGPT":
+                model = opts.get("gpt_model") or ""
+            if who == "Claude":
+                asked = opts.get("claude_model") or model
+                model = usable_model(opts, "Claude", asked)
+                if model != asked:
+                    tlog("이 계정에는 Claude %s 모델이 없어 %s 모델로 만듭니다." % (asked.capitalize(), model.capitalize()))
+            if who == "Gemini":
+                if not gemini_cache:
+                    gemini_cache[:] = gemini_models()
+                if not gemini_cache:
+                    raise RuntimeError("Gemini 모델 목록을 읽지 못했어요. 계정 연결에서 Google 로그인을 완료한 뒤 다시 시도하세요.")
+                chosen = opts.get("gemini_model") or ""
+                model = chosen if chosen in gemini_cache else gemini_pick(gemini_cache, gemini_wants_pro(model, "build" if stage == "build" else "plan", opts["speed"]))
+            key = {"plan": "활동안", "fix": "부분 보정"}.get(stage, "수업 제작")
+            t.models[key] = "%s %s · 생각 깊이 %s" % (who, model or "계정 기본 모델", EFFORT_KO.get(effort, effort))
+            usual = usual_time(who, opts["speed"], key) if stage != "fix" else 0
+            events.put(("tusual", t, ("%s 단계는 지난번에 약 %s 걸렸어요" % (key, clock(max(usual, 5)))) if usual else ""))
+            return func(system, text, images, model, effort, progress, t.cancel, limit, min(limit, 300))
+        return ask, tlog
+
+    def submit(t, work, after, label):
+        """수업 하나의 한 단계(활동안 만들기 또는 수업 완성)를 줄에 세운다. 자리가 있으면 바로 시작한다."""
+        t.work, t.after, t.label = work, after, label
+        t.provider, t.opts = provider.get(), json.loads(json.dumps(settings))    # 지금 고른 AI와 설정을 복사해 둔다
+        t.cancel = threading.Event()
+        t.state, t.note, t.detail, t.usual, t.error, t.stopping, t.since = "wait", label, "", "", "", False, None
+        if t not in tasks:
+            tasks.append(t)
+            tidy_tasks()
+        hold[0] = False
+        pump()
+        act = active_tasks()
+        if t.state == "wait":
+            status.set("지금 수업 %d개를 만들고 있어서 ‘%s’은(는) 줄 서서 기다립니다. 앞 수업이 끝나면 저절로 시작해요."
+                       % (len([x for x in act if x.state == "run"]), t.title))
+        elif len(act) > 1:
+            status.set("수업 %d개를 함께 만드는 중이에요. 진행은 아래 ‘만들고 있는 수업’ 줄에서 볼 수 있어요." % len(act))
+        sync_view()
+
+    def pump():
+        """자리가 나면 줄 서 있던 수업을 차례로 시작한다."""
+        if not hold[0]:
+            for t in tasks:
+                if t.state == "wait" and len([x for x in tasks if x.state == "run"]) < run_limit():
+                    launch(t)
+        draw_tasks()
+
+    def launch(t):
+        t.state, t.since = "run", time.time()
+        work = t.work
+
+        def run():
+            try:
+                events.put(("tdone", t, work()))
+            except Cancelled:
+                events.put(("tcancel", t, None))
+            except (RuntimeError, ValueError, TimeoutError) as exc:  # 교사에게 보여 줄 말로 만든 오류
+                events.put(("terror", t, str(exc) or "작업을 마치지 못했습니다."))
+            except Exception as exc:  # 뜻밖의 오류: 자세한 내용은 파일에 남긴다
+                note_error()
+                events.put(("terror", t, "예상하지 못한 문제로 작업을 마치지 못했습니다. 한 번 더 시도해 주세요.\n\n"
+                                         "계속 그러면 아래 내용과 함께 알려 주세요.\n%s: %s\n(자세한 기록: %s)"
+                                         % (type(exc).__name__, str(exc)[:300], ROOT / "error.log")))
+        threading.Thread(target=run, daemon=True).start()
+
+    def stop_task(t):
+        if t.state == "wait":
+            stopped(t)
+        elif t.state == "run" and not t.stopping:
+            t.cancel.set()
+            t.stopping = True
+            draw_tasks()
+
+    def stopped(t):
+        t.state, t.since, t.stopping = ("done" if t.result else ("plan" if t.plan else "stop")), None, False
+        status.set("취소했습니다. 넣은 자료와 활동안은 그대로 남아 있어요." if len(tasks) < 2 else
+                   "‘%s’ 만들기를 그만두었습니다. %s" % (t.title, "활동안은 그대로 남아 있어요." if t.plan else "‘다시 시도’를 누르면 다시 만들 수 있어요."))
+        pump()
+        sync_view()
+
+    def failed(t, message):
+        t.state, t.since, t.stopping = "fail", None, False
+        extra = ""
+        t.limit = limit_hit(message + ((" " + LAST_FAIL["text"]) if t.provider == "ChatGPT" else ""))
+        if t.limit:
+            extra = ("\n\nAI 계정의 사용량 한도에 닿은 것으로 보입니다. 여러 수업을 함께 만들면 한도에 더 빨리 닿아요.\n"
+                     "한도가 풀린 뒤 이 수업 줄의 ‘다시 시도’를 눌러 주세요.")
+            queued = [x for x in tasks if x.state == "wait"]
+            if queued:
+                hold[0] = True
+                extra += "\n줄 서 있던 수업 %d개는 시작하지 않고 멈춰 두었습니다. 그 줄의 ‘지금 시작’을 누르면 이어서 만듭니다." % len(queued)
+        t.error = message + extra
+        head = ("‘%s’ 수업을 만들지 못했습니다.\n\n" % t.title) if len(tasks) > 1 else ""
+        status.set("작업을 마치지 못했습니다." if not head else "‘%s’ 수업을 만들지 못했습니다. 그 줄의 ‘다시 시도’를 누르면 다시 만들 수 있어요." % t.title)
+        popup(lambda: messagebox.showerror(APP, head + t.error))
+        pump()
+        sync_view()
+
+    def retry(t):
+        if t.work and t.state in ("fail", "stop"):
+            submit(t, t.work, t.after, t.label)
+
+    def start_now():
+        hold[0] = False
+        pump()
+
+    def drop_task(t, ask=True):
+        if t not in tasks or t.state in ("run", "wait"):
+            return
+        if ask and t.state == "plan" and not t.built and not messagebox.askyesno(
+                APP, "‘%s’은(는) 아직 수업으로 완성하지 않은 활동안입니다.\n목록에서 지우면 활동안이 사라져요. 지울까요?" % t.title):
+            return
+        if ask and t.state == "done" and t.kind == "one" and not t.saved:
+            status.set("목록에서 지웠습니다. 저장하지 않은 수업은 ‘만든 수업 보관함’에 남아 있어요.")
+        tasks.remove(t)
+        if current.get("task") is t:
+            clear_view()
+        draw_tasks()
+
+    def tidy_tasks():
+        """목록이 길어지지 않게, 끝난 지 오래된 줄(저장한 수업·그만둔 것·못 만든 것)부터 지운다."""
+        old = [t for t in tasks[:-1] if t is not current.get("task") and (
+            t.state in ("stop", "fail") or (t.state == "done" and (t.saved or t.kind == "many")))]
+        while len(tasks) > 4 and old:
+            drop_task(old.pop(0), False)
+
+    def cancel_all():
+        if busy_since[0]:
+            cancel.set()
+            return
+        act = active_tasks()
+        if len(act) > 1 and not messagebox.askyesno(APP, "만들고 있는 수업 %d개를 모두 그만둘까요?\n\n"
+                                                    "하나만 그만두려면 [아니요]를 누르고 그 수업 줄의 ‘그만두기’를 눌러 주세요." % len(act)):
+            return
+        for t in act:
+            stop_task(t)
+
+    def save_task(t):
+        if t.result:
+            html, summary, guide, name = t.result
+            if save_html(html, summary, guide, name):
+                t.saved = True
+            draw_tasks()
+
+    def task_line(t):
+        if t.state == "wait":
+            return "줄 서서 기다리는 중 · " + ("사용량 한도 때문에 멈춰 두었어요 (‘지금 시작’을 누르면 시작)" if hold[0] else "앞 수업이 끝나면 저절로 시작해요")
+        if t.state == "run":
+            if t.stopping:
+                return "그만두는 중…"
+            return " · ".join(x for x in (t.note, t.detail, clock(time.time() - t.since) + " 지남", t.usual) if x)
+        if t.state == "plan":
+            return "활동안 준비됨 (%s) · ‘활동안 보기’에서 확인하고 수업을 완성해 주세요" % t.ready_at
+        if t.state == "done":
+            return t.note if t.kind == "many" else ("수업 완성 · " + ("저장했어요" if t.saved else "아직 저장하지 않았어요 (‘저장’을 눌러 주세요)"))
+        if t.state == "fail":
+            return "만들지 못했어요 · " + ("AI 사용량 한도에 닿은 것 같아요 (한도가 풀린 뒤 ‘다시 시도’를 눌러 주세요)" if t.limit
+                                      else (t.error.strip().splitlines() or [""])[0][:70])
+        return "그만두었어요"
+
+    def task_buttons(t):
+        if t.state == "wait":
+            return ([("지금 시작", start_now)] if hold[0] else []) + [("그만두기", lambda: stop_task(t))]
+        if t.state == "run":
+            return [] if t.stopping else [("그만두기", lambda: stop_task(t))]
+        out = []
+        if t.state == "done" and t.kind == "one":
+            out.append(("저장", lambda: save_task(t)))
+        if t.state == "done" and t.kind == "many" and t.folder:
+            out.append(("폴더 열기", lambda: open_folder(t.folder)))
+        if t.state in ("fail", "stop"):
+            out.append(("다시 시도", lambda: retry(t)))
+        if t.state == "fail":
+            out.append(("까닭 보기", lambda: messagebox.showinfo(APP, t.error)))
+        if t.plan and t.kind == "one":
+            out.append(("활동안 보기", lambda: view(t)))
+        out.append(("지우기", lambda: drop_task(t)))
+        return out
+
+    def draw_tasks():
+        """‘만들고 있는 수업’ 줄을 지금 상태에 맞춘다. 글이나 단추가 달라진 줄만 고친다(화면이 느려지지 않게)."""
+        for t in [t for t in rows if t not in tasks]:
+            rows.pop(t)["frame"].destroy()
+        if bool(tasks) != panel_on[0]:
+            panel_on[0] = bool(tasks)
+            if tasks:
+                task_panel.pack(fill="x", pady=(0, 6), before=progress_row)
+            else:
+                task_panel.pack_forget()
+        for t in tasks:
+            r = rows.get(t)
+            if not r:
+                frame = ttk.Frame(task_rows)
+                frame.pack(fill="x", pady=1)
+                side = ttk.Frame(frame)
+                side.pack(side="right")
+                ttk.Label(frame, text="%d. %s" % (t.no, t.title if len(t.title) <= 26 else t.title[:25] + "…")).pack(side="left")
+                label = ttk.Label(frame, style="Small.TLabel")
+                label.pack(side="left", padx=(10, 6), fill="x", expand=True)
+                r = rows[t] = {"frame": frame, "side": side, "label": label, "text": None, "key": None}
+            text = task_line(t)
+            if text != r["text"]:
+                r["text"] = text
+                r["label"].configure(text=text)
+            key = (t.state, t.stopping, hold[0] and t.state == "wait", bool(t.plan), t.saved)
+            if key != r["key"]:
+                r["key"] = key
+                for old in r["side"].winfo_children():
+                    old.destroy()
+                for words, command in task_buttons(t):
+                    ttk.Button(r["side"], text=words, command=command, style="Row.TButton", width=0).pack(side="left", padx=(4, 0))
+        act = active_tasks()
+        going = any(t.state == "run" for t in tasks)
+        if not busy_since[0]:
+            if going != bar_on[0]:
+                bar_on[0] = going
+                if going:
+                    bar.configure(mode="indeterminate")
+                    bar.start(12)
+                else:
+                    bar.stop()
+                    bar.configure(mode="determinate", value=0)
+                    grow()
+            cancel_button.state(["!disabled"] if act else ["disabled"])
+            words = "모두 취소" if len(act) > 1 else "취소"
+            if cancel_button.cget("text") != words:
+                cancel_button.configure(text=words)
+        note = "만드는 중에도 다른 수업을 또 만들 수 있어요 · " + ("한 번에 %d개까지 함께 만들고, 더 넣으면 줄 서서 기다려요" % run_limit() if run_limit() > 1
+                                                   else "하나씩 차례로 만들고, 더 넣으면 줄 서서 기다려요")
+        if task_note.get() != note:
+            task_note.set(note)
 
     def poll():
+        dirty = False
         try:
             while True:
                 kind, func, value = events.get_nowait()
@@ -2289,6 +2607,27 @@ def main():
                                                      "(학교 인터넷이 github 주소를 막고 있으면 확인할 수 없습니다)")
                         elif not value.get("notice"):
                             messagebox.showinfo(APP, "지금 쓰는 버전(%s)이 가장 새 버전입니다." % VERSION)
+                elif kind == "tlog":
+                    func.note = value
+                    act = active_tasks()
+                    if len(act) == 1 and act[0] is func:
+                        status.set(value)
+                    dirty = True
+                elif kind == "tdetail":
+                    func.detail = value
+                    dirty = True
+                elif kind == "tusual":
+                    func.usual = value
+                    dirty = True
+                elif kind == "tdone":
+                    func.state, func.since, func.stopping = "done", None, False
+                    func.after(value)
+                    pump()
+                    sync_view()
+                elif kind == "tcancel":
+                    stopped(func)
+                elif kind == "terror":
+                    failed(func, value)
                 elif kind == "done":
                     idle()
                     func(value)
@@ -2304,6 +2643,9 @@ def main():
         if busy_since[0]:
             elapsed.set(clock(time.time() - busy_since[0]) + " 지남" + ((" · " + usual_note[0]) if usual_note[0] else ""))
             grow()
+        elif dirty or any(t.state == "run" for t in tasks):
+            grow()
+            draw_tasks()
         win.after(150, poll)
 
     def log(msg):
@@ -2347,49 +2689,16 @@ def main():
             events.put(("conn", None, (name, ok, who)))
         threading.Thread(target=run, daemon=True).start()
 
-    def progress(kind, tail, chars):
-        if kind == "start":
-            events.put(("detail", None, "AI가 자료를 읽는 중…"))
-        elif kind == "think":
-            events.put(("detail", None, "AI가 생각하는 중…" + (" (%d자 작성)" % chars if chars else "")))
-        elif kind == "retry":
-            events.put(("detail", None, "AI 서버가 바빠 다시 시도하는 중…"))
-        else:
-            titles = re.findall(r'"title"\s*:\s*"([^"]{1,30})"', tail)
-            events.put(("detail", None, "쓰는 중 · %d자%s" % (chars, (" · " + titles[-1]) if titles else "")))
-
-    used_models = {}
-
-    def ask(stage, text, images):
-        who = active["provider"]
-        model, effort = stage_model(settings, "plan" if stage == "plan" else "build")
-        if stage == "fix":      # 고치는 일은 수업을 만든 모델에게 맡기되 빨리 끝나게 한다
-            effort = stage_model(settings, "plan")[1]
-        limit = max(3, int(settings.get("timeout_min") or 15)) * 60
-        func = {"Claude": ask_claude, "ChatGPT": ask_codex, "Gemini": ask_gemini}[who]
-        system = resource("teaching.txt").read_text(encoding="utf-8-sig")
-        if who == "ChatGPT":
-            model = settings.get("gpt_model") or ""
-        if who == "Claude":
-            asked = settings.get("claude_model") or model
-            model = usable_model(settings, "Claude", asked)
-            if model != asked:
-                log("이 계정에는 Claude %s 모델이 없어 %s 모델로 만듭니다." % (asked.capitalize(), model.capitalize()))
-        if who == "Gemini":
-            if not gemini_cache:
-                gemini_cache[:] = gemini_models()
-            if not gemini_cache:
-                raise RuntimeError("Gemini 모델 목록을 읽지 못했어요. 계정 연결에서 Google 로그인을 완료한 뒤 다시 시도하세요.")
-            chosen = settings.get("gemini_model") or ""
-            model = chosen if chosen in gemini_cache else gemini_pick(gemini_cache, gemini_wants_pro(model, "build" if stage == "build" else "plan", settings["speed"]))
-        key = {"plan": "활동안", "fix": "부분 보정"}.get(stage, "수업 제작")
-        used_models[key] = "%s %s · 생각 깊이 %s" % (who, model or "계정 기본 모델", EFFORT_KO.get(effort, effort))
-        usual = usual_time(who, settings["speed"], key) if stage != "fix" else 0
-        events.put(("usual", None, ("%s 단계는 지난번에 약 %s 걸렸어요" % (key, clock(max(usual, 5)))) if usual else ""))
-        return func(system, text, images, model, effort, progress, cancel, limit, min(limit, 300))
-
     # --- 계정 연결
+    def account_free():
+        if active_tasks():
+            messagebox.showinfo(APP, "수업을 만드는 중에는 계정을 다시 연결하거나 바꿀 수 없어요.\n만들던 수업이 끝난 뒤(또는 그만둔 뒤)에 눌러 주세요.")
+            return False
+        return True
+
     def login():
+        if not account_free():
+            return
         if provider.get() == "Gemini":
             have_agy = find_agy()
             if not have_agy and not messagebox.askyesno("Gemini 연결", "Gemini 계정 연결에 필요한 Google Antigravity CLI를 설치하고 로그인할까요?"):
@@ -2556,10 +2865,12 @@ def main():
             except ValueError:
                 settings["timeout_min"] = 15
             settings["auto_update"] = bool(auto.get())
+            settings["parallel"] = PARALLEL.index(together.get()) + 1 if together.get() in PARALLEL else 2
             was = settings.get("look") == "classic"
             settings["look"] = "classic" if plain.get() else "cute"
             save_settings(settings)
             d.destroy()
+            pump()       # 함께 만드는 수를 늘렸으면 줄 서 있던 수업을 바로 시작한다
             if was != bool(plain.get()):
                 status.set("창 모양을 바꿨어요. 수업공방을 닫았다가 다시 열면 " + ("단순한 모양" if plain.get() else "아기자기한 모양") + "으로 보여요.")
         auto = tk.BooleanVar(value=bool(settings.get("auto_update", True)))
@@ -2568,8 +2879,16 @@ def main():
         plain = tk.BooleanVar(value=settings.get("look") == "classic")
         ttk.Checkbutton(d, text="단순한 모양으로 보기 (창이 느리게 움직일 때 켜세요 · 다시 열면 바뀝니다)", variable=plain).grid(
             row=9, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        PARALLEL = ["1개씩 차례로", "2개 (권장)", "3개"]
+        together = tk.StringVar(value=PARALLEL[run_limit() - 1])
+        ttk.Separator(d, orient="horizontal").grid(row=10, column=0, columnspan=2, sticky="we", pady=(12, 8))
+        ttk.Label(d, text="함께 만드는 수업 수").grid(row=11, column=0, sticky="w")
+        ttk.Combobox(d, textvariable=together, values=PARALLEL, state="readonly", width=18).grid(row=11, column=1, padx=8, pady=4, sticky="w")
+        ttk.Label(d, text="수업을 만드는 중에도 다른 수업을 또 만들 수 있어요. 이 수만큼 함께 만들고, 더 넣으면 줄 서서 기다립니다.\n"
+                          "많이 함께 만들수록 AI 사용량 한도에 빨리 닿고, 수업 하나하나는 조금 느려질 수 있어요.",
+                  style="Small.TLabel", justify="left").grid(row=12, column=0, columnspan=2, sticky="w")
         fr = ttk.Frame(d)
-        fr.grid(row=10, column=0, columnspan=2, sticky="we", pady=(8, 0))
+        fr.grid(row=13, column=0, columnspan=2, sticky="we", pady=(8, 0))
 
         def check_now():
             status.set("새 버전이 있는지 확인하는 중…")
@@ -2585,6 +2904,8 @@ def main():
     settings_button = button(top, "⚙ 설정", speed_dialog, width=0, style="Head.TButton")
     settings_button.pack(side="right")
     def logout():
+        if not account_free():
+            return
         name = provider.get()
         if not messagebox.askyesno(APP, "%s 계정에서 로그아웃할까요?\n\n로그아웃한 뒤 ‘계정 연결’을 누르면 다른 계정으로 로그인할 수 있습니다.\n"
                                    "만든 수업 파일과 학생 설정은 지워지지 않습니다." % name
@@ -3202,8 +3523,19 @@ def main():
     button(line, "학생 설정", student_dialog, style="Card.TButton").pack(side="left")
     button(line, "기본 지침 보기", show_rules, style="Card.TButton").pack(side="left", padx=8)
 
+    # --- 만들고 있는 수업(작업마다 한 줄: 진행·그만두기·활동안 보기·저장). 만드는 수업이 있을 때만 보인다
+    task_panel = ttk.Frame(foot)
+    line = ttk.Frame(task_panel)
+    line.pack(fill="x")
+    ttk.Label(line, text="만들고 있는 수업", font=("맑은 고딕", 11, "bold")).pack(side="left")
+    task_note = tk.StringVar()
+    ttk.Label(line, textvariable=task_note, style="Small.TLabel").pack(side="left", padx=10)
+    task_rows = ttk.Frame(task_panel)
+    task_rows.pack(fill="x")
+    theme_style.configure("Row.TButton", padding=(9, 4), font=("맑은 고딕", 10))
+
     # --- 진행 표시
-    row = ttk.Frame(foot)
+    row = progress_row = ttk.Frame(foot)
     row.pack(fill="x")
     detail = tk.StringVar()
     ttk.Label(row, textvariable=detail, style="Small.TLabel").pack(side="left")
@@ -3213,7 +3545,7 @@ def main():
     bar.pack(fill="x", pady=(3, 8))
     row = ttk.Frame(foot)
     row.pack(fill="x")
-    cancel_button = ttk.Button(row, text="취소", command=cancel.set)
+    cancel_button = ttk.Button(row, text="취소", command=lambda: cancel_all())
     cancel_button.pack(side="right", padx=(8, 0), fill="y")
     cancel_button.state(["disabled"])
     body_for_primary = row
@@ -3225,14 +3557,14 @@ def main():
                                             filetypes=[("수업 파일", "*.html")], **({"initialdir": folder} if folder and os.path.isdir(folder) else {}))
         if not path:
             status.set("저장하지 않았습니다. 만든 수업은 보관해 두었으니 아래 ‘만든 수업 보관함’에서 언제든 다시 저장할 수 있어요.")
-            return
+            return False
         try:
             Path(path).write_text(html, encoding="utf-8")
         except OSError as exc:
             messagebox.showerror(APP, "이 위치에 저장하지 못했습니다. 다른 폴더(예: 바탕 화면, 문서)를 골라 주세요.\n\n%s\n\n"
                                       "만든 수업은 보관해 두었으니 ‘만든 수업 보관함’에서 다시 저장할 수 있어요." % exc)
             status.set("저장하지 못했습니다. ‘만든 수업 보관함’에서 다른 곳에 저장해 주세요.")
-            return
+            return False
         settings["save_dir"] = str(Path(path).parent)
         save_settings(settings)
         if guide:
@@ -3246,6 +3578,7 @@ def main():
         status.set("저장 완료 · 같은 파일을 태블릿에서도 열 수 있습니다. " + summary.split("\n")[0])
         if messagebox.askyesno(APP, "저장했습니다.\n%s\n\n지금 열어 볼까요?" % summary):
             webbrowser.open(Path(path).as_uri())
+        return True
 
     def adapt(d, *columns):
         """격자로 짠 창: 창을 늘리면 내용도 따라 늘고, 내용이 가려질 만큼은 줄지 않게 한다."""
@@ -3358,7 +3691,9 @@ def main():
             pass
 
     # --- 활동안 화면(탭). 다른 탭으로 가도 내용이 남아 있다.
-    current = {}
+    current = {}         # 지금 활동안 화면에 보이는 수업: current["task"]
+    plan_title = tk.StringVar()
+    ttk.Label(plan_page, textvariable=plan_title, font=("맑은 고딕", 11, "bold")).pack(anchor="w")
     plan_hint = ttk.Label(plan_page, style="Small.TLabel", justify="left", wraplength=880,
                           text="완성 전 활동안입니다. 아래 글을 바로 고칠 수 있어요: 줄을 지우면 그 활동이 빠지고, 글을 고치거나 줄 순서를 바꾸면 그대로 반영됩니다. "
                                "‘① 수업 만들기’로 돌아가도 이 내용은 남아 있어요.")
@@ -3389,12 +3724,59 @@ def main():
     ttk.Entry(lower, textvariable=typed).pack(fill="x", pady=6)
 
     def plan_edited():
-        return plan_box.get("1.0", "end").strip() != (current.get("shown") or "").strip()
+        t = current.get("task")
+        return bool(t) and plan_box.get("1.0", "end").strip() != (t.shown or "").strip()
+
+    def keep_view():
+        """활동안 화면에서 고친 글과 고른 것을 그 수업에 적어 둔다(다른 수업의 활동안을 보고 와도 남아 있게)."""
+        t = current.get("task")
+        if t and t in tasks and t.plan:
+            t.text = plan_box.get("1.0", "end").rstrip("\n")
+            t.wishes = {r for r, v in picks.items() if v.get()}
+            t.typed = typed.get()
+
+    def view(t, show=True):
+        """수업 t의 활동안을 활동안 화면에 보여 준다."""
+        if current.get("task") is not t:
+            keep_view()
+            current["task"] = t
+            fill_plan(t.shown if t.text is None else t.text)
+            for r, v in picks.items():
+                v.set(r in t.wishes)
+            typed.set(t.typed)
+        tab_plan.state(["!disabled"])
+        tab_note.set("활동안 준비됨 · " + t.ready_at)
+        sync_view()
+        if show:
+            show_page("plan")
+
+    def clear_view():
+        current["task"] = None
+        fill_plan("")
+        tab_plan.state(["disabled"])
+        tab_note.set("활동안은 미리 보기를 누르면 여기에 생겨요.")
+        sync_view()
+        if page.get() == "plan":
+            show_page("main")
+
+    def sync_view():
+        """활동안 화면의 제목·단추를 보고 있는 수업의 상태에 맞춘다. 만드는 중인 수업의 활동안은 고칠 수 없다."""
+        t = current.get("task")
+        making = bool(t) and t.state in ("run", "wait")
+        words = ""
+        if t:
+            words = "%d. %s" % (t.no, t.title) + (" · 지금 이 수업을 만드는 중이에요 (그동안 ‘① 수업 만들기’에서 다른 수업을 만들 수 있어요)" if making
+                                                   else (" · 수업 완성됨" if t.state == "done" else ""))
+        if plan_title.get() != words:
+            plan_title.set(words)
+        go_button.state(["disabled"] if (making or not t or busy_since[0]) else ["!disabled"])
+        plan_box.configure(state="disabled" if (making or not t) else "normal")
 
     def go():
-        job, plan = current.get("job"), current.get("plan")
-        if not plan:
+        t = current.get("task")
+        if not t or not t.plan or t.state in ("run", "wait"):
             return
+        job, plan = t.job, t.plan
         profiles = load_profiles()
         edited = plan_edited()
         if edited:      # 교사가 활동안 글을 직접 고쳤으면 그 글을 활동안으로 쓴다
@@ -3408,33 +3790,43 @@ def main():
         feedback = " / ".join(wishes)
         if edited:
             feedback = PLAN_EDIT_NOTE + ((" 추가 요청: " + feedback) if feedback else "")
-        job.report = ["교사가 고친 활동안대로 만듦(전개 활동 %d개)" % len(plan["activities"])] if edited else []
-        job.times = {k: v for k, v in job.times.items() if k == "활동안"}
+        feedback = mask_names(feedback, profiles)
+        report = ["교사가 고친 활동안대로 만듦(전개 활동 %d개)" % len(plan["activities"])] if edited else []
+        keep_view()
 
         def work():
-            lesson, js, css = job.build(plan, mask_names(feedback, profiles))
+            job.report = list(report)
+            job.times = {k: v for k, v in job.times.items() if k == "활동안"}
+            t.models = {k: v for k, v in t.models.items() if k == "활동안"}
+            lesson, js, css = job.build(plan, feedback)
             html = job.html(lesson, js, css)
             guide = unmask_names(core.teacher_guide(lesson), load_profiles()) if job.profiles else ""
             name = core.lesson_filename(job.subject, job.unit, job.period, job.content or lesson.get("title"))
-            keep_last(html, guide, name)
-            save_history(plan)
-            log_timing(active["provider"], settings["speed"], job.times, len(job.pictures), len(job.chosen(plan)))
+            with file_lock:
+                keep_last(html, guide, name)
+                save_history(plan)
+                log_timing(t.provider, t.opts["speed"], job.times, len(job.pictures), len(job.chosen(plan)))
             return html, guide, name
 
         def done(result):
             html, guide, name = result
             total = sum(job.times.values())
             summary = "제작 시간 " + clock(total) + " (" + ", ".join("%s %s" % (k, clock(v)) for k, v in job.times.items()) + ")"
-            if used_models:
-                summary += "\n사용한 AI: " + " / ".join("%s = %s" % kv for kv in used_models.items())
+            if t.models:
+                summary += "\n사용한 AI: " + " / ".join("%s = %s" % kv for kv in t.models.items())
             if job.report:
                 summary += "\n자동 처리: " + " / ".join(job.report[:6])
             last_button.state(["!disabled"])
-            current["built"] = True
-            notify("수업이 완성됐어요", "저장할 곳을 골라 주세요.")
-            save_html(html, summary, guide, name)
-        busy(work, done, "활동안대로 수업을 만드는 중…")
-    button_icon(button(lower, " 이 내용으로 수업 완성" if LOOK else "이 내용으로 수업 완성", go, style="Primary.TButton"), "spark", True).pack(fill="x", pady=(4, 0))
+            t.result, t.built, t.saved, t.state = (html, summary, guide, name), True, False, "done"
+            if active_tasks():      # 다른 수업을 아직 만드는 중이면 저장 창을 띄우지 않고 줄의 ‘저장’ 단추로 남긴다
+                status.set("‘%s’ 수업이 완성됐어요. 아래 줄의 ‘저장’을 누르면 저장할 수 있어요." % t.title)
+                notify("수업이 완성됐어요", "‘%s’ · 그 줄의 ‘저장’을 눌러 주세요." % t.title)
+            else:
+                notify("수업이 완성됐어요", "저장할 곳을 골라 주세요.")
+                popup(lambda: save_task(t))
+        submit(t, work, done, "활동안대로 수업을 만드는 중…")
+    go_button = button_icon(button(lower, " 이 내용으로 수업 완성" if LOOK else "이 내용으로 수업 완성", go, style="Primary.TButton"), "spark", True)
+    go_button.pack(fill="x", pady=(4, 0))
 
     def fill_plan(text):
         plan_box.configure(state="normal")
@@ -3444,50 +3836,43 @@ def main():
         plan_box.edit_modified(False)
 
     def reset_plan():
-        if current.get("plan") and plan_edited() and messagebox.askyesno(APP, "고친 내용을 버리고 AI가 처음 만든 활동안으로 되돌릴까요?"):
-            fill_plan(current["shown"])
+        t = current.get("task")
+        if t and t.state not in ("run", "wait") and plan_edited() and messagebox.askyesno(APP, "고친 내용을 버리고 AI가 처음 만든 활동안으로 되돌릴까요?"):
+            fill_plan(t.shown)
             status.set("처음 활동안으로 되돌렸습니다.")
 
     def new_plan():
         if messagebox.askyesno(APP, "지금 활동안을 버리고 새 활동안을 받을까요?\n\n"
                                     "‘① 수업 만들기’에 넣어 둔 자료와 내용으로 AI가 활동안을 다시 만듭니다."
                                     + ("\n지금 고친 글은 사라집니다." if plan_edited() else "")):
-            start()
+            old = current.get("task")
+            if start() and old and old.state == "plan" and not old.built:    # 새로 받기 시작했으면 버린 활동안의 줄은 지운다
+                drop_task(old, False)
     line = ttk.Frame(lower)
     line.pack(fill="x", pady=(6, 0))
     button(line, "처음 활동안으로 되돌리기", reset_plan).pack(side="left")
     button(line, "활동안 새로 받기", new_plan).pack(side="left", padx=8)
 
-    def show_plan(job, plan):
-        shown = unmask_names(core.plan_text(plan), load_profiles())
-        current.update(job=job, plan=plan, shown=shown, built=False)
-        fill_plan(shown)
-        for v in picks.values():
-            v.set(False)
-        typed.set("")
-        tab_plan.state(["!disabled"])
-        tab_note.set("활동안 준비됨 · " + time.strftime("%H:%M"))
-        show_page("plan")
-        notify("활동안이 준비됐어요", "내용을 확인하고(바로 고쳐도 됩니다) ‘이 내용으로 수업 완성’을 눌러 주세요.")
-
     source_cache = {}
 
-    def load_sources(paths):
+    def load_sources(paths, log=log):
         """자료를 읽어 (글, 그림들, 알릴 말)을 돌려준다. 지난번과 똑같은 파일들이면(이름·크기·고친 시각) 다시 읽지 않는다.
 
         PPT·PDF를 그림으로 바꾸는 데 시간이 걸리므로, 활동안을 다시 받을 때 기다리는 시간을 줄인다.
+        여러 수업을 함께 만들어도 자료는 한 번에 한 수업씩 읽는다(읽은 내용이 섞이지 않게).
         """
-        try:
-            key = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in paths)
-        except OSError:
-            key = None
-        hit = source_cache.get("data")
-        if key and hit and source_cache.get("key") == key and all(p["path"].exists() for p in hit[1]):
-            log("자료가 지난번과 같아 다시 읽지 않고 바로 씁니다.")
-            return hit
-        notes, pictures = read_sources(paths, tempfile.mkdtemp(prefix="lessonstudio-"))
-        source_cache.update(key=key, data=(notes, pictures, list(SOURCE_NOTES)))
-        return source_cache["data"]
+        with source_lock:
+            try:
+                key = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in paths)
+            except OSError:
+                key = None
+            hit = source_cache.get("data")
+            if key and hit and source_cache.get("key") == key and all(p["path"].exists() for p in hit[1]):
+                log("자료가 지난번과 같아 다시 읽지 않고 바로 씁니다.")
+                return hit
+            notes, pictures = read_sources(paths, tempfile.mkdtemp(prefix="lessonstudio-"))
+            source_cache.update(key=key, data=(notes, pictures, list(SOURCE_NOTES)))
+            return source_cache["data"]
 
     def start():
         settings["provider"], settings["grade"] = provider.get(), grade.get()
@@ -3519,7 +3904,12 @@ def main():
         profiles = load_profiles()
         flags = {"contrast": "높은 명암 대비" in chosen_supports, "silent": "무음·자막 중심" in chosen_supports,
                  "level": 1 if {"보기 두 개부터", "큰 버튼·두 번 터치"} & set(chosen_supports) else 0}
-        holder = {}
+        paths = list(files)         # 만드는 동안 화면에서 자료를 바꿔도 이 수업은 지금 넣은 자료로 만든다
+        title = " ".join(x for x in ("" if want_subject.startswith("자동") else want_subject, where, topic[:24]) if x) or (paths[0].stem[:30] if paths else must_text[:24]) or "수업"
+        sig = (tuple(map(str, paths)), want_grade, want_subject, where, topic, must_text, want_video)
+        if any(x.sig == sig for x in active_tasks()) and not messagebox.askyesno(
+                APP, "같은 자료와 내용으로 이미 수업을 만들고 있습니다.\n\n똑같은 수업을 하나 더 만들까요?"):
+            return
 
         # 차시 칸에 '5-7'처럼 여러 차시를 적으면 차시마다 따로 수업 파일을 만들 수 있다
         periods = core.period_list(want_period)
@@ -3541,13 +3931,18 @@ def main():
                 unit_label = want_unit and (want_unit + ("단원" if want_unit.isdigit() else ""))
                 prefs = mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles)
 
+                task_no[0] += 1
+                t = Task(task_no[0], title + " (%d개 차시)" % len(periods), "many")
+                t.sig, t.folder = sig, out_dir
+                ask, log = asker(t)
+
                 def work_many():
-                    notes, pictures, told = load_sources(list(files))
+                    notes, pictures, told = load_sources(paths, log)
                     for line in told:
                         log(line)
                     made, failed, total = [], [], time.time()
                     for k, p in enumerate(periods):
-                        if cancel.is_set():
+                        if t.cancel.is_set():
                             raise Cancelled()
                         log("── %d차시 (%d/%d) 시작" % (p, k + 1, len(periods)))
                         head = " ".join(x for x in (unit_label, "%d차시" % p) if x)
@@ -3570,9 +3965,10 @@ def main():
                                 path.with_name(path.stem + "_교사용 안내.txt").write_text(
                                     "활동별 맞춤 학생 (교사용 · 학생 화면에는 나오지 않습니다)\n"
                                     "맞지 않는 학생은 '다음'으로 넘기거나 위쪽 '도움' 단계를 바꿔 주세요.\n\n" + guide + "\n", encoding="utf-8")
-                            keep_last(html, guide, name)
-                            save_history(plan)
-                            log_timing(active["provider"], settings["speed"], job.times, len(job.pictures), len(job.chosen(plan)))
+                            with file_lock:
+                                keep_last(html, guide, name)
+                                save_history(plan)
+                                log_timing(t.provider, t.opts["speed"], job.times, len(job.pictures), len(job.chosen(plan)))
                             made.append(path)
                             log("── %d차시 완성: %s" % (p, path.name))
                         except Cancelled:
@@ -3588,31 +3984,51 @@ def main():
                     text = "수업 파일 %d개를 만들었습니다. (걸린 시간 %s)\n\n%s" % (len(made), clock(spent), "\n".join("· " + m.name for m in made))
                     if failed:
                         text += "\n\n만들지 못한 차시:\n" + "\n".join("· " + f for f in failed) + "\n차시 칸에 그 차시만 적어 다시 만들어 주세요."
+                    t.note = "수업 파일 %d개를 만들어 저장했어요" % len(made) + ((" · %d개 차시는 만들지 못했어요" % len(failed)) if failed else "")
                     status.set("여러 차시 만들기 완료 · %d개 저장" % len(made))
                     notify("여러 차시 수업이 완성됐어요", "%d개를 저장했습니다." % len(made))
-                    if made and messagebox.askyesno(APP, text + "\n\n저장한 폴더를 열까요?"):
-                        open_folder(out_dir)
-                    elif not made:
-                        messagebox.showinfo(APP, text)
-                busy(work_many, done_many, "%d개 차시를 차례로 만드는 중… (한 차시씩 이어서 만듭니다)" % len(periods))
-                return
+
+                    def tell():
+                        if made and messagebox.askyesno(APP, text + "\n\n저장한 폴더를 열까요?"):
+                            open_folder(out_dir)
+                        elif not made:
+                            messagebox.showinfo(APP, text)
+                    popup(tell)
+                submit(t, work_many, done_many, "%d개 차시를 차례로 만드는 중… (한 차시씩 이어서 만듭니다)" % len(periods))
+                return t
 
         prefs_one = mask_names(lesson_preferences(chosen_activities, chosen_supports, custom["activity"], custom["support"]), profiles)
 
+        task_no[0] += 1
+        t = Task(task_no[0], title)
+        t.sig = sig
+        ask, log = asker(t)
+
         def work():
-            notes, pictures, told = load_sources(list(files))
+            notes, pictures, told = load_sources(paths, log)
             for line in told:
                 log(line)
             job = Job(ask, want_grade, mask_names((("[%s] " % where) if where else "") + topic, profiles), profiles_for_ai(profiles), prefs_one,
                       notes, pictures, flags, log, mask_names(must_text, profiles), want_sheet, want_writing, want_subject, want_video)
             job.unit, job.period, job.content = want_unit, want_period, topic
-            holder["job"] = job
+            t.job = job
             return job.plan(load_history())
 
         def done(plan):
-            status.set("활동안이 준비되었습니다. (%s)" % clock(holder["job"].times.get("활동안", 0)))
-            show_plan(holder["job"], plan)
-        busy(work, done, "자료를 읽는 중…")
+            t.plan, t.state, t.result, t.built, t.saved = plan, "plan", None, False, False
+            t.shown, t.text, t.wishes, t.typed = unmask_names(core.plan_text(plan), load_profiles()), None, set(), ""
+            t.ready_at = time.strftime("%H:%M")
+            if active_tasks():      # 다른 수업을 아직 만드는 중이면 화면을 바꾸지 않고 알리기만 한다
+                status.set("‘%s’ 활동안이 준비됐어요. 아래 줄의 ‘활동안 보기’를 누르면 확인할 수 있어요." % t.title)
+                notify("활동안이 준비됐어요", "‘%s’ · 그 줄의 ‘활동안 보기’를 눌러 확인해 주세요." % t.title)
+            else:
+                status.set("활동안이 준비되었습니다. (%s)" % clock(t.job.times.get("활동안", 0)))
+                if current.get("task") is t:
+                    current["task"] = None
+                view(t)
+                notify("활동안이 준비됐어요", "내용을 확인하고(바로 고쳐도 됩니다) ‘이 내용으로 수업 완성’을 눌러 주세요.")
+        submit(t, work, done, "자료를 읽는 중…")
+        return t
 
     primary = button_icon(button(body_for_primary, " 활동안 미리 보기  →" if LOOK else "활동안 미리 보기  →", start, style="Primary.TButton"), "spark", True)
     primary.pack(side="left", fill="x", expand=True)
@@ -3627,10 +4043,11 @@ def main():
     ttk.Label(update_row, textvariable=update_note, style="Small.TLabel").pack(side="right")
 
     def do_restart():
-        if busy_since[0]:
-            messagebox.showinfo(APP, "지금 하는 일이 끝난 뒤에 눌러 주세요.")
+        if busy_since[0] or active_tasks():
+            messagebox.showinfo(APP, "지금 하는 일이 끝난 뒤에 눌러 주세요." if busy_since[0] else
+                                "지금 만들고 있는 수업이 끝난 뒤(또는 그만둔 뒤)에 눌러 주세요.")
             return
-        if current.get("plan") and not messagebox.askyesno(APP, "수업공방을 다시 열면 지금 보고 있는 활동안은 사라집니다.\n(이미 완성한 수업은 보관함에 남아 있어요)\n\n다시 열까요?"):
+        if any(t.plan for t in tasks) and not messagebox.askyesno(APP, "수업공방을 다시 열면 지금 보고 있는 활동안은 사라집니다.\n(이미 완성한 수업은 보관함에 남아 있어요)\n\n다시 열까요?"):
             return
         if restart_app():
             on_close(True)
@@ -3639,10 +4056,16 @@ def main():
     restart_button = ttk.Button(update_row, text="지금 다시 열어 새 버전 쓰기", command=do_restart)
 
     def on_close(asked_close=False):
-        if busy_since[0] and not messagebox.askyesno(APP, "지금 수업을 만드는 중입니다.\n닫으면 만들던 내용이 사라져요. 그래도 닫을까요?"):
+        act = active_tasks()
+        if act and not messagebox.askyesno(APP, ("지금 수업을 만드는 중입니다.\n닫으면 만들던 내용이 사라져요. 그래도 닫을까요?" if len(act) == 1 else
+                                                 "지금 수업 %d개를 만들고 있습니다(줄 서서 기다리는 것 포함).\n닫으면 만들던 내용이 모두 사라져요. 그래도 닫을까요?" % len(act))):
             return
-        if not busy_since[0] and not asked_close and current.get("plan") and not current.get("built") and not messagebox.askyesno(
-                APP, "받아 둔 활동안으로 아직 수업을 완성하지 않았습니다.\n닫으면 활동안이 사라져요. 그래도 닫을까요?"):
+        if busy_since[0] and not act and not messagebox.askyesno(APP, "지금 하던 일이 아직 끝나지 않았습니다. 그래도 닫을까요?"):
+            return
+        waiting_plans = [t for t in tasks if t.state == "plan" and not t.built]
+        if not busy_since[0] and not act and not asked_close and waiting_plans and not messagebox.askyesno(
+                APP, "받아 둔 활동안으로 아직 수업을 완성하지 않았습니다.\n닫으면 활동안이 사라져요. 그래도 닫을까요?" if len(waiting_plans) == 1 else
+                "받아 둔 활동안 %d개로 아직 수업을 완성하지 않았습니다.\n닫으면 활동안이 사라져요. 그래도 닫을까요?" % len(waiting_plans)):
             return
         try:
             settings["zoomed"] = win.state() == "zoomed"
@@ -3652,6 +4075,8 @@ def main():
         except Exception:
             pass
         cancel.set()
+        for t in tasks:
+            t.cancel.set()
         win.destroy()
     win.protocol("WM_DELETE_WINDOW", on_close)
 
