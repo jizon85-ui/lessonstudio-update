@@ -1,16 +1,16 @@
 {
- "version": "2026.12.22.3",
+ "version": "2026.12.22.4",
  "exe": 2,
  "min_exe": 2,
- "notes": "수업 화면이 예뻐졌어요: 화면 색 8가지와 칭찬 효과, 수준 단추(쉽게·보통·도전)로 바로 난이도 바꾸기",
+ "notes": "자동 활동 추천이 과목·단원·학생에 따라 더 다양하게 나옴",
  "files": {
   "studio.py": {
-   "sha256": "51abe19cfd3c9308f8342d69a7becbda6009a4ea3ae2af865377a01f0eb66a54",
-   "size": 184295
+   "sha256": "f7df0eb839a00fb643841c34080922a1c0f21350c290dc38e382814835858d41",
+   "size": 186075
   },
   "lesson_core.py": {
-   "sha256": "fb906f290f14974c9d0975abdcf6601964569a492519aa5e7b766665fdb26356",
-   "size": 84441
+   "sha256": "361632e1872c76a110ae81e367eed1cf3085b488bc9f03c34712b73c3ffc81c9",
+   "size": 85533
   },
   "updater.py": {
    "sha256": "d3de7e3be365e9a22071713c5e3c27067755fb4a1f2e5fdffbbf1c80d9fe8e00",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "ec7dacef93ff7c6539e148badda6bf5ae0e13401f0970592fb136b8abe2bae27",
+   "sha256": "a6713d042b02e60433d9e5be5089b3f0986a209048765bcff75da54dbea019f4",
    "size": 37
   },
   "art_library.json": {
@@ -47,6 +47,10 @@
   "kits.json": {
    "sha256": "56a7748d99b9745b7af9f9bc0dbc43d2a70f91f6dbdfdccb8455fdeeed8c021c",
    "size": 19552
+  },
+  "activity_mix.py": {
+   "sha256": "229cc1d0a61a774d3eeb7665d37b7fd0a5bf4557b4e47b5e43b996c74a9b55bc",
+   "size": 38568
   }
  }
 }
