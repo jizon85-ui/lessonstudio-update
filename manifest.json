@@ -1,12 +1,12 @@
 {
- "version": "2026.12.22.7",
+ "version": "2026.12.22.8",
  "exe": 2,
  "min_exe": 2,
- "notes": "수업 화면이 더 예뻐짐: 화면 색 12가지, 새 단추·카드 모양, 단계 넘김이 더 빨라짐",
+ "notes": "프로그램 창이 아기자기해짐: 파스텔 색 카드, 둥글고 도톰한 단추, 작은 그림과 병아리 안내, 기다리는 동안 자라는 꽃. 느리면 설정에서 ‘단순한 모양으로 보기’",
  "files": {
   "studio.py": {
-   "sha256": "9e8653d4e07b374d098cedf7b02d793cb4d47d28c0fd789250500a4f835b3819",
-   "size": 191530
+   "sha256": "c070fe60d0cbe7bb6ca231dd45a2b2427c8c5e53b69020adcd447c9b0785b07d",
+   "size": 198725
   },
   "lesson_core.py": {
    "sha256": "361632e1872c76a110ae81e367eed1cf3085b488bc9f03c34712b73c3ffc81c9",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "75e87e6816cf6b5fd4aa53fb5e894a777f4fd9d38ea7f93a35d34828185572f3",
+   "sha256": "9fcb4040c03606e3c3a462d3fd366dc09104d1c70c414ff492a455c34d548975",
    "size": 37
   },
   "art_library.json": {
@@ -51,6 +51,14 @@
   "activity_mix.py": {
    "sha256": "229cc1d0a61a774d3eeb7665d37b7fd0a5bf4557b4e47b5e43b996c74a9b55bc",
    "size": 38568
+  },
+  "studio_look.py": {
+   "sha256": "6ae6ac3d81a2fc82bb8dfeedf8474c76489b0695c31f40539bdfa3fcbbf3d567",
+   "size": 26345
+  },
+  "ui_icons.json": {
+   "sha256": "f9e0331fb382a8e90d89538728e4eceec8f91a66d932073703f9d23141798c7a",
+   "size": 147836
   }
  }
 }
