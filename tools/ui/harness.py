@@ -46,6 +46,9 @@ def find(root,text,cls=None):
                 if text in str(w.cget("text")): return w
             except tk.TclError: pass
     raise KeyError(text)
+def period_box(win):
+    """차시 칸(화면 배치가 바뀌어도 찾을 수 있게 칸 너비로 찾는다)"""
+    return [w for w in walk(win) if isinstance(w,ttk.Entry) and not isinstance(w,ttk.Combobox) and int(w.cget("width"))==5][0]
 def tops(win): return [w for w in win.winfo_children() if isinstance(w,tk.Toplevel)]
 def shot(win,name):
     win.update(); subprocess.run(["import","-window","root","/home/user/shots/%s.png"%name])

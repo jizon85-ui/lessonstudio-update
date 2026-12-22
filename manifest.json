@@ -1,12 +1,12 @@
 {
- "version": "2026.12.22.13",
+ "version": "2026.12.22.14",
  "exe": 2,
  "min_exe": 2,
- "notes": "학생 자료를 가져올 때 누구의 자료인지 직접 고르고, AI에는 관찰 원문 대신 수업 지원 정보만 보냄(원문은 그 수업만 골라 미리 본 뒤)",
+ "notes": "수업을 만드는 중에도 다른 수업을 또 만들 수 있음: 한 번에 2개까지 함께 만들고 더 넣으면 줄 서서 기다림, 수업마다 진행·그만두기·저장 단추",
  "files": {
   "studio.py": {
-   "sha256": "0dbadb7cc98ec74f3ece5247028d159692dd2f4823daa41d9edcd0317ac42a18",
-   "size": 214215
+   "sha256": "68c89387b56ecd18940e60265e97b9db7b3f267619b195d4e594af5fd1e4c467",
+   "size": 238026
   },
   "lesson_core.py": {
    "sha256": "6970b8136214a76a2695f4d4d57cd43f806a815656c111acbbb00c850d7fc890",
@@ -37,7 +37,7 @@
    "size": 167848
   },
   "version.json": {
-   "sha256": "271ce579d4cec9be72d6630c90ee97a554c00e6603d3270bafe127c93813c26e",
+   "sha256": "ad7921cf0aef082638e5abcfab28f5375c3b17c53cceda0ecb57de5150a4517e",
    "size": 38
   },
   "art_library.json": {
