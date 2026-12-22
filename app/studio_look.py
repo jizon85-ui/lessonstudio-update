@@ -15,17 +15,19 @@ import struct
 import zlib
 from pathlib import Path
 
-PALETTE = {"bg": "#fff9f1", "card": "#ffffff", "line": "#efe3d4", "ink": "#4a3b34", "muted": "#8b786c", "accent": "#17917a",
-           "accent_hover": "#127a66", "accent_off": "#b9dfd6", "soft": "#e3f6f0", "soft_hover": "#c9eee3", "soft_off": "#f6efe6",
-           "head": "#ffe6d3", "head_soft": "#fff6ee", "head_hover": "#ffffff", "head_ink": "#9a6f55", "field": "#fffcf7",
-           "warn": "#c2571f", "grip": "#e6d5c3"}
-# 카드 색: (머리띠, 테두리, 진한 색)
-CARDS = {"mint": ("#dcf5e8", "#b9e6d0", "#27a680"), "sky": ("#e0eefd", "#c0daf6", "#4a90dc"),
-         "lemon": ("#fff0c2", "#f2dc94", "#e2a21b"), "pink": ("#ffe2ec", "#f6c4d4", "#e3668f"),
-         "lilac": ("#ece5fb", "#d5c9f3", "#8a6fd2")}
-TIP = ("#fff4cf", "#f4de9b")        # 안내 말풍선: 바탕, 테두리
-SUN = {"face": "#ffd45e", "hover": "#ffde7e", "press": "#f7c746", "lip": "#e3a92f", "ink": "#5a3d12", "off": "#f3eadb",
-       "off_ink": "#b6a792"}       # 큰 단추(해님 노랑)
+PALETTE = {"bg":"#f3f4f8", "card":"#ffffff", "line":"#dbe1ed", "ink":"#303b55", "muted":"#657692",
+           "accent":"#526aa6", "accent_hover":"#455d98", "accent_off":"#cdd7eb",
+           "soft":"#eef2fa", "soft_hover":"#e0e8f6", "soft_off":"#ebeff5",
+           "head":"#ffffff", "head_soft":"#eff1f8", "head_hover":"#f4f6fb", "head_ink":"#566a89",
+           "field":"#f5f7fb", "warn":"#905343", "grip":"#d8dfea"}
+SIDEBAR = {"bg":"#e3eaf5", "text":"#405678", "active":"#c9d8ed", "hover":"#d7e2f2",
+           "tile":"#d6e1f1", "line":"#c6d5e9"}
+CARDS = {"sky":("#c6d8f4", "#dbe1ee", "#6788ba"), "mint":("#c8e6dd", "#dbe1ee", "#629589"),
+         "lemon":("#f4e0b4", "#dbe1ee", "#aa8148"), "pink":("#eed7e7", "#dbe1ee", "#a27594"),
+         "lilac":("#e5d9f1", "#dbe1ee", "#9981b7")}
+TIP = ("#eff3fb", "#dbe3f0")
+SUN = {"face":"#586fae", "hover":"#4d659f", "press":"#445a92", "lip":"#40568b", "ink":"#ffffff",
+       "off":"#e1e7f1", "off_ink":"#556988"}
 _S = (0.125, 0.375, 0.625, 0.875)      # 한 점을 네 번씩 나눠 보는 자리(▾ 그림에만 쓴다)
 
 
@@ -301,10 +303,21 @@ def apply(win, tk, ttk, zoom, folder, store=None, font="맑은 고딕"):
         style.configure(name + "Small.TLabel", background=back, foreground=T["muted"], font=(font, 9))
         style.configure(name + "TFrame", background=back)
     style.configure("Head.TFrame", background=HEAD)
-    style.configure("Title.TLabel", font=(font, 21, "bold"), foreground="#6b4a35", background=HEAD)
+    style.configure("Side.TFrame", background=SIDEBAR["bg"])
+    style.configure("Side.Title.TLabel", background=SIDEBAR["bg"], foreground=SIDEBAR["text"], font=(font, 16, "bold"))
+    style.configure("Side.Small.TLabel", background=SIDEBAR["bg"], foreground=T["muted"], font=(font, 9))
+    style.configure("Workspace.Title.TLabel", background=BG, foreground=T["ink"], font=(font, 22, "bold"))
+    style.configure("CardTitle.TLabel", background=CARD, foreground=T["ink"], font=(font, 14, "bold"))
+    style.configure("CardStep.TLabel", background=CARD, foreground=T["muted"], font=(font, 8, "bold"))
+    style.configure("Flow.TLabel", background=CARD, foreground=T["ink"], font=(font, 10, "bold"), padding=(px(10), px(7)))
+    style.configure("First.Flow.TLabel", background="#e3e9f8", foreground=T["accent"])
+    style.configure("Side.AI.TFrame", background=SIDEBAR["tile"])
+    style.configure("Side.AI.TLabel", background=SIDEBAR["tile"], foreground=SIDEBAR["text"], font=(font, 11, "bold"))
+    style.configure("Side.AI.Small.TLabel", background=SIDEBAR["tile"], foreground=T["muted"], font=(font, 9))
+    style.configure("Title.TLabel", font=(font, 21, "bold"), foreground="#405678", background=HEAD)
     style.configure("HeadSub.TLabel", font=(font, 10), foreground=T["head_ink"], background=HEAD)
     style.configure("Sub.TLabel", font=(font, 10), foreground=T["muted"])
-    style.configure("Tip.TLabel", font=(font, 11), foreground="#6b5a2a", background=TIP[0])
+    style.configure("Tip.TLabel", font=(font, 11), foreground="#536781", background=TIP[0])
     style.configure("Head.Card.TLabel", background=CARD, font=(font, 13, "bold"))
     style.configure("On.TLabel", foreground=T["accent"], font=(font, 9, "bold"))
     style.configure("Off.TLabel", foreground=T["warn"], font=(font, 9, "bold"))
@@ -312,22 +325,26 @@ def apply(win, tk, ttk, zoom, folder, store=None, font="맑은 고딕"):
     style.configure("Clock.TLabel", font=(font, 13, "bold"), foreground=T["accent"])
     for color, (band, edge, deep) in CARDS.items():
         cap = color.capitalize()
-        style.configure(cap + ".Head.Card.TLabel", background=band, foreground="#3f332d", font=(font, 13, "bold"))
+        style.configure(cap + ".Head.Card.TLabel", background=band, foreground="#303b55", font=(font, 13, "bold"))
         style.configure(cap + ".Num.TLabel", background=band, foreground="white", font=(font, 11, "bold"))
         style.configure(cap + ".Band.TLabel", background=band)
 
-    # --- 카드: 위쪽에 색 머리띠가 있는 둥근 흰 상자
-    r, top, lip, mid = px(14), px(40), px(3), px(520)
-    for color, (band, edge, deep) in CARDS.items():
-        w, h = 2 * r + mid, top + px(360) + r + lip
-        img = photo(shape(w, h, BG, [(0, 0, w, h, r, edge), (1, 1, w - 1, h - lip, r - 1, CARD), (1, 1, w - 1, top + r, r - 1, band),
-                                     (1, top, w - 1, top + r + 1, 0, CARD)]))
-        name = color.capitalize() + ".Card.TFrame"
-        element(color + ".card", img, border=(r, top + 2, r, r + lip), sticky="nsew")
-        style.layout(name, [(color + ".card", {"sticky": "nsew"})])
-        style.configure(name, background=CARD, borderwidth=0)
+    # 카드 모두 같은 흰 표면을 공유하고 작은 아이콘에만 색을 쓴다.
+    r, lip, mid = px(13), px(2), px(520)
+    w, h = 2 * r + mid, 2 * r + px(360) + lip
+    img = photo(shape(w, h, BG, [(0, 0, w, h, r, "#e8ebf2"),
+                                  (0, 0, w, h-lip, r, T["line"]),
+                                  (1, 1, w-1, h-lip-1, r-1, CARD)]))
+    element("pastel.card", img, border=(r, r, r, r+lip), sticky="nsew")
+    style.layout("Pastel.Card.TFrame", [("pastel.card", {"sticky": "nsew"})])
+    style.configure("Pastel.Card.TFrame", background=CARD, borderwidth=0)
+    for color, (face, edge, deep) in CARDS.items():
+        n, hh = px(37), px(40)
+        chip = photo(shape(n, hh, CARD, [(0, 0, n, hh, px(9), deep),
+                                        (0, 0, n, hh-px(4), px(9), face),
+                                        (px(6), px(2), n-px(6), px(3), px(1), "#f5f7fb")]))
+        look.cache[("chip", color)] = chip
     style.configure("Card.TFrame", background=CARD, relief="solid", borderwidth=1, bordercolor=T["line"])
-    look.card_top = top
 
     # --- 둥근 상자들: 안내 말풍선, 자료 넣는 자리, 글 상자
     def box(style_name, ground, fill, edge, rad=12, ew=1.5, lipc=None):
@@ -337,11 +354,12 @@ def apply(win, tk, ttk, zoom, folder, store=None, font="맑은 고딕"):
         element(el, photo(shape(w, h, ground, layers)), border=(rr, rr, rr, rr + lp), sticky="nsew")
         style.layout(style_name, [(el, {"sticky": "nsew"})])
         style.configure(style_name, background=fill, borderwidth=0)
-    box("Tip.TFrame", BG, TIP[0], TIP[1], 14, lipc="#ecd286")
-    box("Well.TFrame", CARD, T["field"], "#ead9c5", 12)
+    box("Tip.TFrame", BG, TIP[0], TIP[1], 10)
+    box("Footer.TFrame", BG, CARD, T["line"], 12, lipc="#e8ebf2")
+    box("Well.TFrame", CARD, T["field"], "#cbd7ec", 11)
     box("Paper.TFrame", BG, "#ffffff", CARDS["lilac"][1], 12, lipc=CARDS["lilac"][1])
-    box("Note.TFrame", CARD, "#ffffff", "#e3d3c1", 10)
-    box("Plain.Note.TFrame", BG, "#ffffff", "#e3d3c1", 10)
+    box("Note.TFrame", CARD, "#ffffff", "#dbe1ed", 10)
+    box("Plain.Note.TFrame", BG, "#ffffff", "#dbe1ed", 10)
 
     # --- 단추: 아래쪽이 살짝 두꺼운 둥근 단추. 누르면 내려앉는다.
     count = [0]
@@ -354,7 +372,7 @@ def apply(win, tk, ttk, zoom, folder, store=None, font="맑은 고딕"):
         def up(f, e, l):
             return photo(shape(w, h, ground, [(0, 0, w, h, rr, l), (0, 0, w, h - L, rr, e), (1.2, 1.2, w - 1.2, h - L - 1.2, rr - 1.2, f)]))
         down = photo(shape(w, h, ground, [(0, L, w, h, rr, edge), (1.2, L + 1.2, w - 1.2, h - 1.2, rr - 1.2, press)]))
-        flat = photo(shape(w, h, ground, [(0, 0, w, h - L, rr, off if edge == face else "#ece2d4"), (1.2, 1.2, w - 1.2, h - L - 1.2, rr - 1.2, off)]))
+        flat = photo(shape(w, h, ground, [(0, 0, w, h - L, rr, off if edge == face else "#e5eaf3"), (1.2, 1.2, w - 1.2, h - L - 1.2, rr - 1.2, off)]))
         count[0] += 1
         el = "b%d.button" % count[0]
         states = [("disabled", flat), ("pressed", down), ("active", up(hover, edge, lipc))]
@@ -369,13 +387,19 @@ def apply(win, tk, ttk, zoom, folder, store=None, font="맑은 고딕"):
                   padding=[("pressed", (px(pad[0]), px(pad[1]) + L, px(pad[0]), px(pad[1])))])
 
     for name, ground, pad in (("TButton", BG, (13, 5)), ("Card.TButton", CARD, (13, 5)), ("Wide.Card.TButton", CARD, (14, 7))):
-        chunky(name, ground, "#ffffff", "#e2d0bc", "#e2d0bc", T["ink"], "#fff4e6", "#ffe9d0", "#f8f2ea", "#b3a497", pad=pad,
+        chunky(name, ground, "#ffffff", "#dbe1ed", "#dbe1ed", T["ink"], "#f0f3fa", "#e2e9f7", "#f2f4f8", "#72829b", pad=pad,
                focus=T["accent"])
     chunky("Primary.TButton", BG, SUN["face"], SUN["lip"], SUN["face"], SUN["ink"], SUN["hover"], SUN["press"], SUN["off"], SUN["off_ink"],
            pad=(18, 10), size=14, bold=True, rad=16, mid=640, lp=4)
     chunky("Accent.TButton", BG, SUN["face"], SUN["lip"], SUN["face"], SUN["ink"], SUN["hover"], SUN["press"], SUN["off"], SUN["off_ink"],
            pad=(16, 5), bold=True)
-    chunky("Head.TButton", HEAD, "#ffffff", "#efc9ae", "#f6d7c1", "#6b4a35", "#fff6ee", "#ffeadb", "#fbeee4", "#c9ae9c", pad=(12, 4), lp=2)
+    chunky("Head.TButton", HEAD, "#ffffff", "#dbe1ed", "#dbe1ed", "#405678", "#f4f6fb", "#e7edf8", "#f0f2f7", "#74839b", pad=(12, 4), lp=2)
+    chunky("FooterPrimary.TButton", CARD, SUN["face"], SUN["lip"], SUN["face"], SUN["ink"],
+           SUN["hover"], SUN["press"], SUN["off"], SUN["off_ink"], pad=(16, 8), bold=True, lp=3,
+           focus="#2f4579")
+    chunky("Side.TButton", SIDEBAR["bg"], SIDEBAR["bg"], SIDEBAR["bg"], SIDEBAR["bg"], SIDEBAR["text"],
+           SIDEBAR["hover"], SIDEBAR["active"], SIDEBAR["bg"], "#75849c", pad=(10, 6), lp=0, focus=T["accent"])
+    style.configure("Side.TButton", anchor="w")
     look.head_pad = lambda tight: (px(6 if tight else 12), px(4), px(6 if tight else 12), px(4) + px(2))
 
     # --- 탭과 AI 고르기: 알약 모양
@@ -394,10 +418,14 @@ def apply(win, tk, ttk, zoom, folder, store=None, font="맑은 고딕"):
                         borderwidth=0, font=(font, 11, "bold" if bold else "normal"))
         style.map(name, background=[("selected", on), ("disabled", off), ("active", hover)],
                   foreground=[("selected", on_fg), ("disabled", off_fg)])
-    pills("Seg.TRadiobutton", BG, "#ffffff", "#e6d5c3", T["ink"], T["accent"], T["accent"], "#ffffff", T["soft"], "#f6efe6", "#b3a497",
+    pills("Seg.TRadiobutton", BG, "#ffffff", "#dbe1ed", T["ink"], T["accent"], T["accent"], "#ffffff", T["soft"], "#edf0f6", "#72829b",
           (20, 8), True, rad=18)
-    pills("Head.Seg.TRadiobutton", HEAD, "#fff3ea", "#fff3ea", "#9a6f55", "#ffffff", "#f1b48f", "#c2571f", "#fffaf6", "#fff3ea", "#c9ae9c",
+    pills("Head.Seg.TRadiobutton", HEAD, "#f1f3f9", "#f1f3f9", "#536681", "#ffffff", "#d8e1f2", "#5069a8", "#e8edf7", "#f1f3f9", "#74839b",
           (12, 4), True, rad=14)
+    pills("Side.TRadiobutton", SIDEBAR["bg"], SIDEBAR["bg"], SIDEBAR["bg"], SIDEBAR["text"],
+          SIDEBAR["active"], SIDEBAR["active"], "#344f78", SIDEBAR["hover"], SIDEBAR["bg"], "#75849c",
+          (10, 7), True, rad=10)
+    style.configure("Side.TRadiobutton", anchor="w")
     look.seg_pad = lambda tight: (px(6 if tight else 12), px(4))
 
     # --- 글 칸
@@ -408,11 +436,11 @@ def apply(win, tk, ttk, zoom, folder, store=None, font="맑은 고딕"):
         def one(e, ew, f="#ffffff"):
             return photo(shape(w, h, ground, [(0, 0, w, h, rr, e), (ew, ew, w - ew, h - ew, rr - ew, f)]))
         el = tag + ".field"
-        element(el, one("#e3d3c1", 1.3), ("focus", one(T["accent"], 2)), ("disabled", one("#eee4d8", 1.3, "#faf6f0")),
+        element(el, one("#dbe1ed", 1.3), ("focus", one(T["accent"], 2)), ("disabled", one("#e1e7f0", 1.3, "#f2f5f9")),
                 border=(rr, rr, rr, rr), sticky="nsew", padding=px(2))
         return el
     aw, ah = px(24), px(16)
-    element("cute.downarrow", photo(arrow_png(aw, ah, "#ffffff", T["muted"])), ("disabled", photo(arrow_png(aw, ah, "#faf6f0", "#cfc2b4"))),
+    element("cute.downarrow", photo(arrow_png(aw, ah, "#ffffff", T["muted"])), ("disabled", photo(arrow_png(aw, ah, "#f2f5f9", "#8d9ab0"))),
             ("active", photo(arrow_png(aw, ah, "#ffffff", T["accent"]))), sticky="", width=aw, height=ah)
     for name, ground in grounds:
         el = field(ground, "c" if name else "p")
@@ -426,10 +454,10 @@ def apply(win, tk, ttk, zoom, folder, store=None, font="맑은 고딕"):
             style.configure(name + kind, fieldbackground="white", background="white", padding=pad, borderwidth=0, relief="flat",
                             arrowcolor=T["muted"], bordercolor="white", lightcolor="white", darkcolor="white", arrowsize=px(13),
                             selectbackground=T["soft_hover"], selectforeground=T["ink"], insertcolor=T["accent"], foreground=T["ink"])
-            style.map(name + kind, fieldbackground=[("readonly", "white"), ("disabled", "#faf6f0")], arrowcolor=[("active", T["accent"])],
+            style.map(name + kind, fieldbackground=[("readonly", "white"), ("disabled", "#f2f5f9")], arrowcolor=[("active", T["accent"])],
                       background=[("active", "white"), ("readonly", "white")], bordercolor=[("focus", "white")],
-                      lightcolor=[("focus", "white")], darkcolor=[("focus", "white")], foreground=[("disabled", "#b3a497")])
-    style.configure("TSpinbox", fieldbackground="white", bordercolor="#e3d3c1", lightcolor="white", darkcolor="white", padding=6,
+                      lightcolor=[("focus", "white")], darkcolor=[("focus", "white")], foreground=[("disabled", "#72829b")])
+    style.configure("TSpinbox", fieldbackground="white", bordercolor="#dbe1ed", lightcolor="white", darkcolor="white", padding=6,
                     arrowcolor=T["muted"], background="white", selectbackground=T["soft_hover"], selectforeground=T["ink"],
                     insertcolor=T["accent"], arrowsize=13)
     style.map("TSpinbox", bordercolor=[("focus", T["accent"])], arrowcolor=[("active", T["accent"])], background=[("active", T["soft"])])
@@ -438,31 +466,31 @@ def apply(win, tk, ttk, zoom, folder, store=None, font="맑은 고딕"):
     n = px(19)
     for name, ground in grounds:
         el = ("c" if name else "p") + "chk.indicator"
-        element(el, photo(check_png(n, ground, "#ffffff", "#d3bfa9")),
+        element(el, photo(check_png(n, ground, "#ffffff", "#b7c4d8")),
                 ("selected", "disabled", photo(check_png(n, ground, T["accent_off"], T["accent_off"], "#ffffff"))),
                 ("selected", photo(check_png(n, ground, T["accent"], T["accent"], "#ffffff"))),
-                ("disabled", photo(check_png(n, ground, "#f6efe6", "#e6dccf"))),
+                ("disabled", photo(check_png(n, ground, "#edf0f6", "#dfe6f1"))),
                 ("active", photo(check_png(n, ground, T["soft"], T["accent"]))), sticky="w", padding=(0, 0, px(7), 0), width=n + px(7), height=n)
         style.layout(name + "TCheckbutton", [("Checkbutton.padding", {"sticky": "nsew", "children": [
             (el, {"side": "left", "sticky": ""}), ("Checkbutton.label", {"side": "left", "sticky": "nsew"})]})])
         style.configure(name + "TCheckbutton", background=ground, padding=(px(2), px(3)))
-        style.map(name + "TCheckbutton", background=[("active", ground)], foreground=[("disabled", "#b3a497")])
+        style.map(name + "TCheckbutton", background=[("active", ground)], foreground=[("disabled", "#72829b")])
         style.configure(name + "TRadiobutton", background=ground)
 
     # --- 진행 막대: 둥글고 도톰하게
     hh, rr = px(12), px(6)
     w = 2 * rr + 40
-    element("cute.trough", photo(shape(w, hh, BG, [(0, 0, w, hh, rr, "#f1e4d3")])), border=(rr, 0, rr, 0), sticky="nsew", height=hh, width=2 * rr)
-    element("cute.pbar", photo(shape(w, hh, "#f1e4d3", [(0, 0, w, hh, rr, "#ff9db5"), (rr, px(2), w - rr, px(5), px(2), "#ffc0cf")])),
+    element("cute.trough", photo(shape(w, hh, BG, [(0, 0, w, hh, rr, "#e5ebf5")])), border=(rr, 0, rr, 0), sticky="nsew", height=hh, width=2 * rr)
+    element("cute.pbar", photo(shape(w, hh, "#e5ebf5", [(0, 0, w, hh, rr, "#849acc"), (rr, px(2), w - rr, px(5), px(2), "#9eaed6")])),
             border=(rr, 0, rr, 0), sticky="nsew", height=hh, width=px(64))
     for name in ("Thin.Horizontal.TProgressbar", "Horizontal.TProgressbar"):
         style.layout(name, [("cute.trough", {"sticky": "nsew", "children": [("cute.pbar", {"side": "left", "sticky": "ns"})]})])
-        style.configure(name, background="#ff9db5", troughcolor="#f1e4d3", borderwidth=0)
+        style.configure(name, background="#849acc", troughcolor="#e5ebf5", borderwidth=0)
     for name in ("Vertical.TScrollbar", "Horizontal.TScrollbar"):
         style.configure(name, background=T["grip"], troughcolor=BG, bordercolor=BG, lightcolor=T["grip"], darkcolor=T["grip"],
                         arrowcolor=T["muted"], arrowsize=12, gripcount=0, relief="flat")
-        style.map(name, background=[("pressed", "#c9b29b"), ("active", "#d8c3ad")],
-                  lightcolor=[("pressed", "#c9b29b"), ("active", "#d8c3ad")], darkcolor=[("pressed", "#c9b29b"), ("active", "#d8c3ad")])
+        style.map(name, background=[("pressed", "#a7b7d2"), ("active", "#bdcbe1")],
+                  lightcolor=[("pressed", "#a7b7d2"), ("active", "#bdcbe1")], darkcolor=[("pressed", "#a7b7d2"), ("active", "#bdcbe1")])
     style.configure("TSeparator", background=T["line"])
     style.configure("TLabelframe", background=BG)
     style.configure("TLabelframe.Label", background=BG, foreground=T["ink"], font=(font, 11, "bold"))

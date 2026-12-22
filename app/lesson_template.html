@@ -318,6 +318,24 @@ body.hc #ttl{background:none}body.hc .card{background:#fff}
 @media (orientation:portrait){.connect{column-gap:10%}.art img,.art canvas{max-height:calc(var(--ah,20vh)*var(--ak,var(--k,1)))}}
 @media (prefers-reduced-motion:no-preference){.card.ok{transition:background .2s}}
 @media (prefers-reduced-motion:reduce){#fb.ok,#stars.pop,.finish .big,.peek:not(.ok),#work.ina,#work.inb,#next.go{animation:none}}
+/* Focused textbook photos; leave drag/drop, scene overlays and answer cards alone. */
+.photo-layout{width:100%;display:grid;grid-template-columns:minmax(0,1.16fr) minmax(0,1fr);align-items:stretch;gap:.45em;margin:.25em auto}
+.photo-layout:only-child{margin-top:0}
+.photo-layout.photo-solo{grid-template-columns:minmax(0,1fr)}
+.photo-main,.photo-detail{min-width:0;padding:.35em;background:#fff;border:3px solid var(--line);border-radius:var(--rad)}
+.photo-main{display:flex;align-items:center;justify-content:center}
+.photo-details{min-width:0;display:grid;gap:.4em;align-content:center}
+.photo-detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);align-items:center;gap:.4em;overflow-wrap:anywhere}
+.photo-detail.photo-wide{grid-template-columns:minmax(0,1fr)}
+.photo-main>.art,.photo-detail>.art,.photo-focus.art-img{width:100%;min-width:0}
+.photo-main>.art-img>img,.photo-main>.art-img>canvas,.photo-detail>.art-img>img,.photo-detail>.art-img>canvas,.photo-focus.art-img>img,.photo-focus.art-img>canvas{width:100%;max-width:100%;height:var(--photo-h);max-height:none;object-fit:contain}
+.photo-main{--photo-h:clamp(145px,calc(44vh * var(--k,1)),560px)}
+.photo-detail{--photo-h:clamp(66px,calc(19vh * var(--k,1)),215px)}
+.photo-focus{--photo-h:clamp(110px,calc(38vh * var(--k,1)),490px)}
+.photo-compact{--photo-h:clamp(80px,calc(29vh * var(--k,1)),335px)}
+.photo-main>.art-svg{height:var(--photo-h)}.photo-detail>.art-svg{height:var(--photo-h)}
+.review .arts .photo-focus.art-img{flex:1 1 0;min-width:0;--photo-h:clamp(64px,calc(19vh * var(--k,1)),195px)}
+@media (orientation:portrait),(max-width:760px){.photo-layout{grid-template-columns:minmax(0,1fr)}.photo-main{--photo-h:clamp(120px,calc(31vh * var(--k,1)),420px)}.photo-detail{--photo-h:clamp(65px,calc(15vh * var(--k,1)),175px)}}
 /*@@CUSTOM_CSS@@*/
 </style>
 </head>
@@ -452,6 +470,20 @@ function art(ref){
  return box;
 }
 /* 장면: 비율을 지키는 상자. 안쪽 요소는 %로 올린다 */
+function focusPhoto(box,compact){if(box.classList.contains("art-img")){box.classList.add("photo-focus");if(compact)box.classList.add("photo-compact");}return box;}
+function photoLayout(ref){
+ var wrap=el("div","photo-layout photo-solo"),main=el("div","photo-main"),details=el("div","photo-details");
+ main.appendChild(art(ref));wrap.appendChild(main);
+ return {el:wrap,detail:function(ref,content){
+  var row=el("div","photo-detail"),a=art(ref),label=el("div","photo-detail-label");
+  if(content&&content.nodeType)label.appendChild(content);else label.textContent=String(content||"");
+  if(!a.classList.contains("art-none")){
+   row.appendChild(a);a.addEventListener("artready",function(){var m=a.querySelector("img,canvas"),w=m&&(m.naturalWidth||m.width),h=m&&(m.naturalHeight||m.height);if(w>0&&h>0&&w/h>2.4)row.classList.add("photo-wide");});
+  }else row.classList.add("photo-wide");
+  row.appendChild(label);details.appendChild(row);
+  if(!details.parentNode){wrap.classList.remove("photo-solo");wrap.appendChild(details);}return row;
+ }};
+}
 function scene(ref){
  var a=getArt(ref),wrap=el("div","scene"),inner=art(ref);wrap.appendChild(inner);
  function setR(w,h){if(w>0&&h>0)wrap.style.setProperty("--r",(w/h).toFixed(4));}
@@ -752,7 +784,8 @@ E.color=function(s,w,api){
 E.review=function(s,w,api){
  var g=el("div","grid review");
  (s.cards||[]).forEach(function(c){var many=c.arts&&c.arts.length>1,b=card({art:many?null:(c.art||(c.arts&&c.arts[0])),label:c.text});
-  if(many){var rw=el("span","arts");c.arts.slice(0,3).forEach(function(n){var x=art(n);if(!x.classList.contains("art-none"))rw.appendChild(x);});b.insertBefore(rw,b.firstChild);}
+  var single=b.querySelector(".art-img");if(single)focusPhoto(single,true);
+  if(many){var rw=el("span","arts");c.arts.slice(0,3).forEach(function(n){var x=focusPhoto(art(n),true);if(!x.classList.contains("art-none"))rw.appendChild(x);});b.insertBefore(rw,b.firstChild);}
   b.addEventListener("click",function(){
    var o=g.querySelectorAll(".sel");for(var i=0;i<o.length;i++)o[i].classList.remove("sel");b.classList.add("sel");touched=true;say(c.text);});g.appendChild(b);});
  w.appendChild(g);api.finish();
@@ -769,7 +802,7 @@ E.quiz=function(s,w,api){
    r.appendChild(btn("bigbtn","⏮ 처음으로",function(){go(0);}));
    f.appendChild(r);w.appendChild(f);api.done(s.praise||"퀴즈를 모두 풀었어요. 수고했어요!");return;}
   var q=qs[qi];w.appendChild(el("div","qhead","문제 "+(qi+1)+" / "+qs.length));w.appendChild(el("p","qtext",q.q));
-  if(q.art){var a=art(q.art);a.style.setProperty("--ah","22vh");w.appendChild(a);}
+  if(q.art){var a=focusPhoto(art(q.art),true);a.style.setProperty("--ah","22vh");w.appendChild(a);}
   var g=el("div","grid"),solved=false;g.style.setProperty("--ah","16vh");
   pickList(q.choices||[]).forEach(function(c){var b=card(c,"choice");b._ok=!!c.correct;b.addEventListener("click",function(){
    if(solved)return;
@@ -809,7 +842,7 @@ E.express=function(s,w,api){
   if(/_{2,}/.test(f))return f.replace(/_{2,}/g,w1);return parts.map(w1).join(" ");}
  function upd(){strip.textContent=sentence(false);var n=0;parts.forEach(function(_,i){if(chosen[i])n++;});
   if(n>=parts.length){fin=true;hear.style.display="";lastSay=sentence(true);api.done("“"+sentence(true)+"” "+(s.praise||"생각을 잘 전했어요."));}}
- if(s.scene){var a=art(s.scene);a.style.setProperty("--ah","26vh");root.appendChild(a);}
+ if(s.scene){var a=focusPhoto(art(s.scene),true);a.style.setProperty("--ah","26vh");root.appendChild(a);}
  root.appendChild(strip);
  parts.forEach(function(p,pi){var box=el("div","part"),g=el("div","grid");if(p.ask)box.appendChild(el("div","ask",p.ask));
   cap(p.choices||[],parts.length===1?3:2,parts.length===1?4:3).forEach(function(c){var b=card(c,"choice");b.addEventListener("click",function(){
@@ -830,7 +863,7 @@ E.compare=function(s,w,api){
    if(c.correct){solved=true;b.classList.remove("no");b.classList.add("ok");badge(b,"✔ 맞아요");api.done(c.why||s.praise);}
    else{b.classList.add("no");badge(b,"↺ 다시");api.hint(c.hint||s.hint||"버튼을 눌러 두 그림을 다시 비교해 보세요.");nudge(g);}});g.appendChild(b);});
   qbox.appendChild(g);api.note(s.question||"달라진 점을 골라 보세요.");}
- function show(i,quiet){view.textContent="";var a=art(st[i].art);view.appendChild(a);tx.textContent=st[i].text||st[i].label||"";
+ function show(i,quiet){view.textContent="";var a=focusPhoto(art(st[i].art),false);view.appendChild(a);tx.textContent=st[i].text||st[i].label||"";
   bs.forEach(function(b,k){b.setAttribute("aria-pressed",String(k===i));});
   if(!seen[i]){seen[i]=1;n++;bs[i].classList.add("seen");}
   if(!quiet)say(st[i].text||st[i].label);
@@ -966,11 +999,11 @@ E.video=function(s,w,api){
 
 E.custom=function(s,w,api){
  var root=el("div","custom"),all=window.SIGNATURES||{},fn=all[s.code||1]||((s.code||1)===1?window.SIGNATURE:null);w.appendChild(root);
- function fallback(){root.textContent="";if(s.art){var a=art(s.art);a.style.setProperty("--ah","40vh");root.appendChild(a);}
+ function fallback(){root.textContent="";if(s.art){var a=focusPhoto(art(s.art),false);a.style.setProperty("--ah","40vh");root.appendChild(a);}
   root.appendChild(el("p","",s.fallback||"선생님과 함께 그림을 보며 이야기해요."));
   root.appendChild(btn("bigbtn","다 했어요",function(){api.done();}));}
  if(typeof fn!=="function"){fallback();return;}
- try{var r=fn(root,api,s.data||{});if(typeof r==="function")api.onCleanup(r);}
+ try{var r=fn(root,api,s.data||{});if(typeof r==="function")api.onCleanup(r);var standalone=Array.prototype.filter.call(root.children,function(x){return x.classList.contains("art-img");});if(standalone.length===1&&!root.querySelector(".photo-layout"))focusPhoto(standalone[0],false);}
  catch(e){if(window.console)console.error(e);fallback();}
 };
 
@@ -1015,7 +1048,7 @@ var api_cleanup=cleanups;
 function mkApi(s){
  var i=cur;
  function fin(){var was=finished[i];finished[i]=1;$("next").classList.add("go");dots();if(!was)stars(true);}
- return {level:level,step:s,lesson:L,images:IM,el:el,btn:btn,art:art,scene:scene,board:board,card:card,shuffle:mix,placer:placer,say:say,
+ return {level:level,step:s,lesson:L,images:IM,el:el,btn:btn,art:art,photoLayout:photoLayout,scene:scene,board:board,card:card,shuffle:mix,placer:placer,say:say,
   hint:function(m){fb(m,"hint");},note:function(m){fb(m,"note");},clear:function(){fb("");},
   finish:fin,
   done:function(m){fin();cheer(s.engine==="quiz"?34:18);m=m||s.praise||"잘했어요!";fb(m,"ok",true);
