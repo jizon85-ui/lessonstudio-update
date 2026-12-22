@@ -1822,58 +1822,105 @@ def enable_drop(widget, callback):
         return False
 
 
-THEME = {"bg": "#f1f4ef", "card": "#ffffff", "line": "#dde4dc", "ink": "#1b2a24", "muted": "#6a7971", "accent": "#1f6f54",
-         "accent_hover": "#185a44", "accent_off": "#a9c4b8", "soft": "#e6efe9", "soft_hover": "#d6e4dc", "soft_off": "#eef2ee"}
+THEME = {"bg": "#f3f6f3", "card": "#ffffff", "line": "#dbe4dd", "ink": "#1b2a24", "muted": "#64746c", "accent": "#1c7758",
+         "accent_hover": "#155f46", "accent_off": "#a9cbbd", "soft": "#e7f2ec", "soft_hover": "#d5e8de", "soft_off": "#f1f4f1",
+         "head": "#1c6b51", "head_soft": "#2f8166", "head_hover": "#3d9277", "head_ink": "#d3eadf", "field": "#f8faf8",
+         "warn": "#b0652a", "grip": "#c3d0c7"}
 
 
 def apply_theme(win, tk, ttk):
-    """둥근 카드와 버튼을 쓰는 밝은 테마. Pillow가 없으면 평평한 모양으로 대신한다."""
+    """밝고 정돈된 테마. 그림을 전혀 쓰지 않고 ttk의 색·글꼴·여백·테두리만으로 꾸민다.
+
+    (둥근 모서리를 그림으로 그리면 Windows에서 창을 움직일 때 버벅였다. 여기에 그림·Canvas 꾸밈을 넣지 말 것.)
+    """
     T, font = THEME, "맑은 고딕"
     style = ttk.Style(win)
     style.theme_use("clam")
     win.configure(background=T["bg"])
     win.option_add("*TCombobox*Listbox.font", (font, 11))
+    for key, value in (("background", "white"), ("foreground", T["ink"]), ("selectBackground", T["soft_hover"]),
+                       ("selectForeground", T["ink"]), ("borderWidth", 0)):
+        win.option_add("*TCombobox*Listbox." + key, value)
+    for kind in ("Text", "Listbox"):     # 글 상자·목록: 검은 테두리 대신 옅은 선, 고르면 강조색 선
+        for key, value in (("relief", "flat"), ("highlightThickness", 1), ("highlightBackground", T["line"]),
+                           ("highlightColor", T["accent"]), ("selectBackground", T["soft_hover"]), ("selectForeground", T["ink"]),
+                           ("foreground", T["ink"])):
+            win.option_add("*%s.%s" % (kind, key), value, "widgetDefault")
+    win.option_add("*Text.insertBackground", T["accent"], "widgetDefault")
     style.configure(".", font=(font, 11), background=T["bg"], foreground=T["ink"], bordercolor=T["line"], focuscolor=T["accent"])
     for name, back in (("", "bg"), ("Card.", "card")):
         style.configure(name + "TLabel", background=T[back], foreground=T["ink"])
         style.configure(name + "Small.TLabel", background=T[back], foreground=T["muted"], font=(font, 9))
         style.configure(name + "TFrame", background=T[back])
-        style.configure(name + "TCheckbutton", background=T[back])
-        style.configure(name + "TRadiobutton", background=T[back])
-        style.map(name + "TCheckbutton", background=[("active", T[back])])
-        style.map(name + "TRadiobutton", background=[("active", T[back])])
-    style.configure("Title.TLabel", font=(font, 21, "bold"), foreground=T["accent"])
+        for box in ("TCheckbutton", "TRadiobutton"):   # 표시 칸: 고르면 강조색으로 채워진다
+            style.configure(name + box, background=T[back], indicatorbackground="white", indicatorforeground="white",
+                            upperbordercolor="#9fb0a5", lowerbordercolor="#9fb0a5", indicatormargin=(2, 2, 7, 2), indicatorsize=13,
+                            padding=(2, 3))
+            style.map(name + box, background=[("active", T[back])], foreground=[("disabled", "#8a968f")],
+                      indicatorbackground=[("selected", T["accent"]), ("active", T["soft"])],
+                      indicatorforeground=[("selected", "white")],
+                      upperbordercolor=[("selected", T["accent"]), ("active", T["accent"])],
+                      lowerbordercolor=[("selected", T["accent"]), ("active", T["accent"])])
+    # 맨 위 띠(프로그램 이름, AI 고르기)
+    style.configure("Head.TFrame", background=T["head"])
+    style.configure("Title.TLabel", font=(font, 20, "bold"), foreground="white", background=T["head"])
+    style.configure("HeadSub.TLabel", font=(font, 10), foreground=T["head_ink"], background=T["head"])
     style.configure("Sub.TLabel", font=(font, 10), foreground=T["muted"])
-    style.configure("Head.Card.TLabel", background=T["card"], font=(font, 12, "bold"))
-    style.configure("Step.Card.TLabel", background=T["card"], foreground=T["accent"], font=(font, 12, "bold"))
+    style.configure("Head.Card.TLabel", background=T["card"], font=(font, 13, "bold"))
+    style.configure("Step.Card.TLabel", background=T["soft"], foreground=T["accent"], font=(font, 11, "bold"), padding=(9, 2),
+                    anchor="center")
     style.configure("On.TLabel", foreground=T["accent"], font=(font, 9, "bold"))
-    style.configure("Off.TLabel", foreground="#b0652a", font=(font, 9, "bold"))
+    style.configure("Off.TLabel", foreground=T["warn"], font=(font, 9, "bold"))
+    style.configure("Big.TLabel", font=(font, 15, "bold"))
+    style.configure("Clock.TLabel", font=(font, 13, "bold"), foreground=T["accent"])
     for name in ("TEntry", "TCombobox", "TSpinbox"):
         style.configure(name, fieldbackground="white", bordercolor=T["line"], lightcolor="white", darkcolor="white", padding=6,
-                        arrowcolor=T["ink"], background="white")
-        style.map(name, bordercolor=[("focus", T["accent"])], lightcolor=[("focus", "white")], fieldbackground=[("readonly", "white")])
-    style.configure("Thin.Horizontal.TProgressbar", troughcolor=T["line"], background=T["accent"], bordercolor=T["line"],
-                    lightcolor=T["accent"], darkcolor=T["accent"], thickness=6)
+                        arrowcolor=T["muted"], background="white", selectbackground=T["soft_hover"], selectforeground=T["ink"],
+                        insertcolor=T["accent"], arrowsize=13)
+        style.map(name, bordercolor=[("focus", T["accent"])], lightcolor=[("focus", "white")], fieldbackground=[("readonly", "white")],
+                  arrowcolor=[("active", T["accent"])], background=[("active", T["soft"])])
+    for name in ("Thin.Horizontal.TProgressbar", "Horizontal.TProgressbar"):
+        style.configure(name, troughcolor=T["line"], background=T["accent"], bordercolor=T["line"], lightcolor=T["accent"],
+                        darkcolor=T["accent"], thickness=6, arrowsize=5, borderwidth=0)   # clam은 arrowsize가 막대 굵기
+    for name in ("Vertical.TScrollbar", "Horizontal.TScrollbar"):   # 얇고 평평한 굴림 막대
+        style.configure(name, background=T["grip"], troughcolor=T["bg"], bordercolor=T["bg"], lightcolor=T["grip"], darkcolor=T["grip"],
+                        arrowcolor=T["muted"], arrowsize=12, gripcount=0, relief="flat")
+        style.map(name, background=[("pressed", T["muted"]), ("active", "#a9b9ae")],
+                  lightcolor=[("pressed", T["muted"]), ("active", "#a9b9ae")], darkcolor=[("pressed", T["muted"]), ("active", "#a9b9ae")])
+    style.configure("TSeparator", background=T["line"])
     style.configure("TLabelframe", background=T["bg"])
     style.configure("TLabelframe.Label", background=T["bg"], foreground=T["ink"], font=(font, 11, "bold"))
-    # 그림을 쓰지 않는 가벼운 모양. (둥근 모서리를 그림으로 그리면 Windows에서 창을 움직일 때 버벅였다.)
-    def flat(name, fg, bg, hover, off, bold=False, pad=(14, 7), size=11):
-        style.configure(name, background=bg, foreground=fg, borderwidth=0, relief="flat", padding=pad, anchor="center",
-                        font=(font, size, "bold" if bold else "normal"))
-        style.map(name, background=[("disabled", off), ("pressed", hover), ("active", hover)],
-                  foreground=[("disabled", "#8a968f" if fg != "white" else "white")])
 
-    for name, tone, bold, pad, size in (("TButton", "soft", False, (12, 5), 11), ("Card.TButton", "soft", False, (12, 5), 11),
-                                        ("Primary.TButton", "accent", True, (18, 10), 13), ("Wide.Card.TButton", "soft", False, (14, 6), 11)):
-        flat(name, "white" if tone == "accent" else T["ink"], T[tone], T[tone + "_hover"], T[tone + "_off"], bold, pad, size)
+    def flat(name, fg, bg, hover, off, bold=False, pad=(14, 7), size=11, edge=None, off_fg="#8a968f"):
+        """평평한 단추. edge를 주면 옅은 테두리 한 줄을 두른다."""
+        edge = edge or bg
+        style.configure(name, background=bg, foreground=fg, borderwidth=1, relief="raised", padding=pad, anchor="center",
+                        bordercolor=edge, lightcolor=bg, darkcolor=bg, font=(font, size, "bold" if bold else "normal"))
+        style.map(name, background=[("disabled", off), ("pressed", hover), ("active", hover)],
+                  lightcolor=[("disabled", off), ("pressed", hover), ("active", hover)],
+                  darkcolor=[("disabled", off), ("pressed", hover), ("active", hover)],
+                  bordercolor=[("disabled", off if edge == bg else T["line"]), ("pressed", T["accent"] if edge != bg else hover),
+                               ("active", T["accent"] if edge != bg else hover)],
+                  foreground=[("disabled", off_fg)])
+
+    for name, pad in (("TButton", (13, 5)), ("Card.TButton", (13, 5)), ("Wide.Card.TButton", (14, 7))):
+        flat(name, T["ink"], "white", T["soft"], T["soft_off"], pad=pad, edge=T["grip"])
+    flat("Primary.TButton", "white", T["accent"], T["accent_hover"], T["accent_off"], True, (18, 11), 13, off_fg="white")
+    flat("Accent.TButton", "white", T["accent"], T["accent_hover"], T["accent_off"], True, (13, 5), off_fg="white")   # 창의 ‘완료’
+    flat("Head.TButton", "white", T["head_soft"], T["head_hover"], T["head"], pad=(12, 5), off_fg="#8fbfad")
     style.configure("Card.TFrame", background=T["card"], relief="solid", borderwidth=1, bordercolor=T["line"])
-    try:  # 탭·AI 선택 단추: 동그라미 표시 없이 색으로 선택을 보여 준다
-        style.layout("Seg.TRadiobutton", [("Radiobutton.padding", {"sticky": "nsew", "children": [("Radiobutton.label", {"sticky": "nsew"})]})])
-    except Exception:
-        pass
-    style.configure("Seg.TRadiobutton", padding=(14, 6), background=T["soft"], foreground=T["ink"], anchor="center", relief="flat")
-    style.map("Seg.TRadiobutton", background=[("selected", T["accent"]), ("active", T["soft_hover"])],
+    for name in ("Seg.TRadiobutton", "Head.Seg.TRadiobutton"):
+        try:  # 탭·AI 선택 단추: 동그라미 표시 없이 색으로 선택을 보여 준다
+            style.layout(name, [("Radiobutton.padding", {"sticky": "nsew", "children": [("Radiobutton.label", {"sticky": "nsew"})]})])
+        except Exception:
+            pass
+    style.configure("Seg.TRadiobutton", padding=(16, 7), background=T["soft"], foreground=T["ink"], anchor="center", relief="flat",
+                    font=(font, 11, "bold"))
+    style.map("Seg.TRadiobutton", background=[("selected", T["accent"]), ("disabled", T["soft_off"]), ("active", T["soft_hover"])],
               foreground=[("disabled", "#8a968f"), ("selected", "white")])
+    style.configure("Head.Seg.TRadiobutton", padding=(13, 5), background=T["head_soft"], foreground="white", anchor="center", relief="flat")
+    style.map("Head.Seg.TRadiobutton", background=[("selected", "white"), ("active", T["head_hover"])],
+              foreground=[("disabled", "#8fbfad"), ("selected", T["head"])])
     return style
 
 
@@ -1921,23 +1968,25 @@ def main():
     busy_since = [None]
     widgets = []
 
-    body = ttk.Frame(win, padding=(22, 12, 22, 14))
-    body.pack(fill="both", expand=True)
-    top = ttk.Frame(body)
+    top = ttk.Frame(win, style="Head.TFrame", padding=(22, 10, 22, 10))     # 맨 위 색 띠
     top.pack(fill="x")
-    brand = ttk.Frame(top)
+    body = ttk.Frame(win, padding=(22, 8, 22, 14))
+    body.pack(fill="both", expand=True)
+    brand = ttk.Frame(top, style="Head.TFrame")
     brand.pack(side="left")
     ttk.Label(brand, text="수업공방", style="Title.TLabel").pack(side="left")
+    brand_note = ttk.Label(brand, text="우리 반 맞춤 수업 만들기", style="HeadSub.TLabel")
+    brand_note.pack(side="left", padx=(10, 0), pady=(8, 0))
     status = tk.StringVar(value="자료를 넣고 ‘활동안 미리 보기’를 눌러 주세요. 자료 없이 누르면 분리배출 예시 수업을 바로 만듭니다.")
 
     def card(parent, step, title, **grid):
         """번호와 제목이 붙은 흰 카드. 안쪽 프레임을 돌려준다."""
-        outer = ttk.Frame(parent, style="Card.TFrame", padding=(18, 11, 18, 13))
+        outer = ttk.Frame(parent, style="Card.TFrame", padding=(18, 13, 18, 15))
         outer.grid(**grid)
         line = tk.Frame(outer, background=THEME["card"])
-        line.pack(fill="x", pady=(0, 5))
+        line.pack(fill="x", pady=(0, 8))
         ttk.Label(line, text=step, style="Step.Card.TLabel").pack(side="left")
-        ttk.Label(line, text=title, style="Head.Card.TLabel").pack(side="left", padx=(6, 0))
+        ttk.Label(line, text=title, style="Head.Card.TLabel").pack(side="left", padx=(8, 0))
         inner = tk.Frame(outer, background=THEME["card"])
         inner.pack(fill="both", expand=True)
         return inner
@@ -2024,10 +2073,10 @@ def main():
             box.configure(background=BG, padx=22, pady=18)
             box.transient(win)
             box.resizable(False, False)
-            ttk.Label(box, text=title, font=("맑은 고딕", 15, "bold")).pack(anchor="w")
+            ttk.Label(box, text=title, style="Big.TLabel").pack(anchor="w")
             ttk.Label(box, text=message, justify="left", wraplength=int(460 * zoom)).pack(anchor="w", pady=(8, 10))
             waiting["clock"] = tk.StringVar()
-            ttk.Label(box, textvariable=waiting["clock"], font=("맑은 고딕", 13, "bold")).pack(anchor="w")
+            ttk.Label(box, textvariable=waiting["clock"], style="Clock.TLabel").pack(anchor="w")
             ttk.Label(box, textvariable=status, style="Small.TLabel", wraplength=int(460 * zoom), justify="left").pack(anchor="w", pady=(6, 8))
             pb = ttk.Progressbar(box, mode="indeterminate", length=int(460 * zoom))
             pb.pack(fill="x")
@@ -2310,7 +2359,7 @@ def main():
     def speed_dialog():
         d = tk.Toplevel(win)
         d.title("설정")
-        d.configure(background=BG, padx=16, pady=14)
+        d.configure(background=BG, padx=20, pady=16)
         d.transient(win)
         d.grab_set()
         ttk.Label(d, text="제작 빠르기").grid(row=0, column=0, sticky="w")
@@ -2420,10 +2469,11 @@ def main():
         check_button = ttk.Button(fr, text="새 버전 확인", command=check_now)
         check_button.pack(side="left")
         ttk.Button(fr, text="문제 기록 폴더 열기", command=lambda: open_folder(ROOT)).pack(side="left", padx=6)
-        ttk.Button(fr, text="완료", command=ok).pack(side="right")
+        ttk.Button(fr, text="완료", command=ok, style="Accent.TButton").pack(side="right")
         adapt(d, 1)
 
-    button(top, "설정", speed_dialog, width=0).pack(side="right")
+    settings_button = button(top, "⚙ 설정", speed_dialog, width=0, style="Head.TButton")
+    settings_button.pack(side="right")
     def logout():
         name = provider.get()
         if not messagebox.askyesno(APP, "%s 계정에서 로그아웃할까요?\n\n로그아웃한 뒤 ‘계정 연결’을 누르면 다른 계정으로 로그인할 수 있습니다.\n"
@@ -2447,19 +2497,37 @@ def main():
                 login()
         busy(lambda: logout_account(name), done, "로그아웃하는 중…")
 
-    logout_button = button(top, "로그아웃", logout, width=0)
+    logout_button = button(top, "로그아웃", logout, width=0, style="Head.TButton")
     logout_button.pack(side="right", padx=(0, 6))
-    button(top, "계정 연결", login, width=0).pack(side="right", padx=6)
+    button(top, "계정 연결", login, width=0, style="Head.TButton").pack(side="right", padx=6)
     for name in ("Gemini", "ChatGPT", "Claude"):
-        ttk.Radiobutton(top, text=name, value=name, variable=provider, style="Seg.TRadiobutton", command=check_connection).pack(side="right", padx=2)
+        ttk.Radiobutton(top, text=name, value=name, variable=provider, style="Head.Seg.TRadiobutton", command=check_connection).pack(side="right", padx=1)
     status_label = ttk.Label(body, textvariable=status, style="Sub.TLabel", wraplength=880, justify="left")
-    status_label.pack(anchor="w", fill="x", pady=(6, 6))
+    status_label.pack(anchor="w", fill="x", pady=(2, 8))
     wrap_now = [880]
     wrap_labels = [status_label]
 
+    note_shown = [True, False]
+    theme_style = ttk.Style(win)
+
     def rewrap(e):
+        if e.widget is not body:
+            return
+        roomy = e.width >= 860 * zoom        # 좁은 창에서는 부제목을 숨겨 AI 고르기 단추가 밀려나지 않게 한다
+        if roomy != note_shown[0]:
+            note_shown[0] = roomy
+            if roomy:
+                brand_note.pack(side="left", padx=(10, 0), pady=(8, 0))
+            else:
+                brand_note.pack_forget()
+        tight = e.width < 700 * zoom         # 더 좁으면 윗줄 단추의 여백도 줄인다
+        if tight != note_shown[1]:
+            note_shown[1] = tight
+            theme_style.configure("Head.TButton", padding=(6, 5) if tight else (12, 5))
+            theme_style.configure("Head.Seg.TRadiobutton", padding=(7, 5) if tight else (13, 5))
+            settings_button.configure(text="⚙" if tight else "⚙ 설정")
         want = max(240, e.width - 60)
-        if e.widget is body and abs(want - wrap_now[0]) > 24:   # 크기가 눈에 띄게 바뀔 때만 다시 줄바꿈
+        if abs(want - wrap_now[0]) > 24:   # 크기가 눈에 띄게 바뀔 때만 다시 줄바꿈
             wrap_now[0] = want
             for w in wrap_labels:
                 w.configure(wraplength=want)
@@ -2627,11 +2695,11 @@ def main():
     box = card(cols, "1", "수업 자료", row=0, column=0, rowspan=3, sticky="nsew", padx=(0, 12))
     hint = ttk.Label(box, text="교과서·PPT·활동지를 넣으세요. 한 차시 분량만 넣으면 더 빨라요.", style="Card.Small.TLabel")
     hint.pack(anchor="w")
-    listbox = tk.Listbox(box, height=5, font=("맑은 고딕", 11), selectmode="extended", background="#f7f9f6", relief="flat", borderwidth=8,
+    listbox = tk.Listbox(box, height=5, font=("맑은 고딕", 11), selectmode="extended", background=THEME["field"], relief="flat", borderwidth=8,
                          highlightthickness=1, highlightbackground=THEME["line"], highlightcolor=THEME["accent"],
                          selectbackground=THEME["soft_hover"], selectforeground=THEME["ink"], activestyle="none")
     listbox.pack(fill="both", expand=True, pady=8)
-    empty = tk.Label(listbox, text="＋\n여기에 파일을 놓거나\n‘자료 추가’를 누르세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · 한글(HWP·HWPX) · 그림 · TXT", background="#f7f9f6",
+    empty = tk.Label(listbox, text="＋\n여기에 파일을 놓거나\n‘자료 추가’를 누르세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · 한글(HWP·HWPX) · 그림 · TXT", background=THEME["field"],
                      foreground=THEME["muted"], font=("맑은 고딕", 11), justify="center")
     empty.place(relx=0.5, rely=0.5, anchor="center")
 
@@ -2768,7 +2836,7 @@ def main():
     def choose(title, table, auto, selected, key):
         d = tk.Toplevel(win)
         d.title(title)
-        d.configure(background=BG, padx=14, pady=12)
+        d.configure(background=BG, padx=18, pady=16)
         d.transient(win)
         d.grab_set()
         ttk.Label(d, text="여러 개 선택할 수 있어요. 비워 두면 교과서와 학생 특성에 맞춰 구성해요.", style="Small.TLabel").grid(
@@ -2793,7 +2861,7 @@ def main():
             refresh()
             d.destroy()
         ttk.Button(d, text="선택 초기화", command=reset).grid(row=base + 2, column=0, sticky="w", pady=10)
-        ttk.Button(d, text="완료", command=ok).grid(row=base + 2, column=2, sticky="e", pady=10)
+        ttk.Button(d, text="완료", command=ok, style="Accent.TButton").grid(row=base + 2, column=2, sticky="e", pady=10)
         adapt(d, 0, 1, 2)
 
     row = card(cols, "3", "수업 맞춤 (선택)", row=1, column=1, sticky="new", pady=8)
@@ -2804,8 +2872,7 @@ def main():
                         style="Wide.Card.TButton")
     sup_button.pack(fill="x", pady=(6, 0))
     ttk.Label(row, text="꼭 넣고 싶은 내용 (직접 작성 · 가장 먼저 반영)", style="Card.TLabel").pack(anchor="w", pady=(8, 2))
-    must_box = tk.Text(row, height=2, font=("맑은 고딕", 11), wrap="word", relief="solid", borderwidth=1, highlightthickness=0,
-                       padx=6, pady=4, undo=True)
+    must_box = tk.Text(row, height=2, font=("맑은 고딕", 11), wrap="word", borderwidth=0, padx=8, pady=6, undo=True)
     must_box.pack(fill="x")
     worksheet = tk.BooleanVar(value=False)
     ttk.Checkbutton(row, text="넣은 활동지를 그대로 화면으로 옮기기", variable=worksheet, style="Card.TCheckbutton").pack(anchor="w", pady=(4, 0))
@@ -2832,7 +2899,7 @@ def main():
         d = tk.Toplevel(win)
         d.title("우리 반 학생 설정")
         fit(d, 1010, 560)
-        d.configure(background=BG, padx=14, pady=12)
+        d.configure(background=BG, padx=18, pady=16)
         d.transient(win)
         d.grab_set()
         ttk.Label(d, text="이 PC의 Windows 사용자 계정에 저장돼요. 장애 특성과 관찰은 수업 제작 시 연결한 AI에 전달됩니다.\n"
@@ -2841,7 +2908,7 @@ def main():
                   style="Small.TLabel", justify="left").pack(anchor="w")
         pane = ttk.Frame(d)
         pane.pack(fill="both", expand=True, pady=8)
-        names = tk.Listbox(pane, width=18, font=("맑은 고딕", 11), exportselection=False)
+        names = tk.Listbox(pane, width=18, font=("맑은 고딕", 11), exportselection=False, activestyle="none", borderwidth=6)
         names.pack(side="left", fill="y")
         form = ttk.Frame(pane, padding=(12, 0))
         form.pack(side="left", fill="both", expand=True)
@@ -2852,7 +2919,7 @@ def main():
         kind = tk.StringVar()
         ttk.Combobox(form, textvariable=kind, values=KINDS).pack(fill="x")
         ttk.Label(form, text="관찰한 특성 · 도움이 되는 참여 방법").pack(anchor="w", pady=(8, 0))
-        note = tk.Text(form, height=8, font=("맑은 고딕", 11), wrap="word")
+        note = tk.Text(form, height=8, font=("맑은 고딕", 11), wrap="word", borderwidth=0, padx=8, pady=6)
         note.pack(fill="both", expand=True)
         rows = []
         current = [None]
@@ -2977,7 +3044,7 @@ def main():
             keep_edits()
             d.destroy()
         d.protocol("WM_DELETE_WINDOW", close)
-        ttk.Button(bar2, text="완료", command=close).pack(side="right")
+        ttk.Button(bar2, text="완료", command=close, style="Accent.TButton").pack(side="right")
         ttk.Button(bar2, text="저장", command=save).pack(side="right", padx=6)
         reload()
 
@@ -2985,7 +3052,7 @@ def main():
         d = tk.Toplevel(win)
         d.title("항상 적용되는 기본 제작 지침")
         fit(d, 720, 520)
-        t = tk.Text(d, wrap="word", font=("맑은 고딕", 11), padx=12, pady=10)
+        t = tk.Text(d, wrap="word", font=("맑은 고딕", 11), padx=16, pady=12, borderwidth=0, spacing1=2)
         t.pack(fill="both", expand=True)
         t.insert("1.0", resource("teaching.txt").read_text(encoding="utf-8-sig"))
         t.configure(state="disabled")
@@ -3004,11 +3071,11 @@ def main():
     elapsed = tk.StringVar()
     ttk.Label(row, textvariable=elapsed, style="Small.TLabel").pack(side="right")
     bar = ttk.Progressbar(foot, mode="determinate", style="Thin.Horizontal.TProgressbar")
-    bar.pack(fill="x", pady=(2, 10))
+    bar.pack(fill="x", pady=(3, 10))
     row = ttk.Frame(foot)
     row.pack(fill="x")
     cancel_button = ttk.Button(row, text="취소", command=cancel.set)
-    cancel_button.pack(side="right", padx=(8, 0))
+    cancel_button.pack(side="right", padx=(8, 0), fill="y")
     cancel_button.state(["disabled"])
     body_for_primary = row
 
@@ -3083,7 +3150,7 @@ def main():
         d = tk.Toplevel(win)
         d.title("만든 수업 보관함")
         fit(d, 680, 440)
-        d.configure(background=BG, padx=14, pady=12)
+        d.configure(background=BG, padx=18, pady=16)
         d.transient(win)
         d.grab_set()
         ttk.Label(d, text="최근에 만든 수업입니다(최대 15개, 이 PC에만 보관). 저장 창을 닫았거나 파일을 잃어버렸을 때 여기서 다시 꺼낼 수 있어요.",
@@ -3165,7 +3232,7 @@ def main():
     plan_bar = ttk.Scrollbar(upper, orient="vertical")
     plan_bar.pack(side="right", fill="y")
     plan_box = tk.Text(upper, wrap="word", font=("맑은 고딕", 11), height=5, padx=12, pady=10, yscrollcommand=plan_bar.set,
-                       relief="solid", borderwidth=1, highlightthickness=0, background="white", undo=True, maxundo=200)
+                       borderwidth=0, background="white", undo=True, maxundo=200)
     plan_box.pack(side="left", fill="both", expand=True)
     plan_bar.configure(command=plan_box.yview)
     plan_box.configure(state="disabled")
@@ -3410,7 +3477,7 @@ def main():
     primary.pack(side="left", fill="x", expand=True)
     primary_holder.append(primary)
     last_button = button(body_for_primary, "만든 수업 보관함", archive_dialog)
-    last_button.pack(side="right")
+    last_button.pack(side="right", fill="y", padx=(8, 0))
     if not archive_list():
         last_button.state(["disabled"])
     update_note = tk.StringVar(value="버전 " + VERSION)
