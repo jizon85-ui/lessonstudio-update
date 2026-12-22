@@ -1,0 +1,139 @@
+# 임시: Windows에서 시험과 실제 창 실행을 확인한다. 합치기 전에 지운다.
+name: t-win
+on:
+  push:
+    branches: ['claude/project-thread-uwikdo']
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow python-pptx python-docx reportlab
+      - name: screen
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }
+          python -c "import tkinter as t; r=t.Tk(); print('SCREEN', r.winfo_screenwidth(), r.winfo_screenheight(), r.tk.call('info','patchlevel')); import tkinter.font as f; print('FONT', 'Malgun Gothic' in f.families())"
+      - name: t_photo_quality
+        run: python tools/t_photo_quality.py
+      - name: t_pastel_mock
+        run: python tools/ui/t_pastel_mock.py
+      - name: t_update
+        run: python tools/t_update.py
+      - name: t_students
+        run: python tools/t_students.py
+      - name: t_mix
+        run: python tools/t_mix.py app
+      - name: inputs
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/in" "$RUNNER_TEMP/shots"
+          cat > "$RUNNER_TEMP/mk.py" <<'PY'
+          import sys, pptx, docx
+          from pptx.util import Inches
+          from reportlab.pdfgen import canvas
+          from PIL import Image, ImageDraw
+          I = sys.argv[1] + "/"
+          for i in range(3):
+              im = Image.new("RGB", (800, 600), (255, 240, 200)); d = ImageDraw.Draw(im); d.ellipse((200, 100, 600, 500), fill=(40 + 60 * i, 150, 120)); im.save(I + "pic%d.png" % i)
+          p = pptx.Presentation()
+          for i in range(3):
+              s = p.slides.add_slide(p.slide_layouts[5]); s.shapes.title.text = "분리배출 %d" % (i + 1); s.shapes.add_picture(I + "pic%d.png" % i, Inches(1), Inches(1.5), height=Inches(4))
+          p.save(I + "수업.pptx")
+          d = docx.Document(); d.add_paragraph("활동지: 종이, 플라스틱, 캔을 나눠요."); d.add_picture(I + "pic0.png", width=Inches(3)); d.save(I + "활동지.docx")
+          c = canvas.Canvas(I + "활동지.pdf"); c.drawString(100, 700, "Worksheet recycling"); c.drawImage(I + "pic1.png", 100, 300, 300, 225); c.showPage(); c.save()
+          open(I + "메모.txt", "w", encoding="utf-8").write("분리배출을 배워요. 종이, 플라스틱, 캔을 나눠요.")
+          open(I + "깨진.pptx", "w").write("broken")
+          PY
+          cat > "$RUNNER_TEMP/winrun.py" <<'PY'
+          # 저장소의 화면 시험(tools/ui/sN.py)을 Windows에서 돌린다: 자료 폴더와 화면 찍는 법만 바꾼다.
+          import sys, os
+          name, IN, OUT = sys.argv[1], sys.argv[2].replace("\\", "/") + "/", sys.argv[3]
+          sys.argv = [name] + sys.argv[4:]
+          sys.path.insert(0, os.path.abspath("tools/ui"))
+          import harness
+          from PIL import ImageGrab
+          def shot(win, n):
+              win.update()
+              try: ImageGrab.grab().save(os.path.join(OUT, n + ".png"))
+              except Exception as e: print("shot skipped", repr(e))
+          harness.shot = shot
+          src = open("tools/ui/%s.py" % name, encoding="utf-8").read().replace("/home/user/t/in/", IN)
+          exec(compile(src, name, "exec"), {"__name__": "__main__"})
+          PY
+          cat > "$RUNNER_TEMP/wide.py" <<'PY'
+          # 실제 Windows 창: 넓으면 왼쪽 메뉴가 보이고 좁으면 접히는지, 카드 4개가 있는지 본다.
+          import sys, os
+          sys.path.insert(0, os.path.abspath("tools/ui"))
+          from harness import *
+          from PIL import ImageGrab
+          OUT = sys.argv[1]
+          def script(win):
+              win.update()
+              side = [w for w in walk(win) if isinstance(w, ttk.Frame) and str(w.cget("style")) == "Side.TFrame" and w.master is win]
+              cards = [w for w in walk(win) if isinstance(w, ttk.Frame) and str(w.cget("style")) == "Pastel.Card.TFrame"]
+              print("width", win.winfo_width(), "side", len(side), "cards", len(cards))
+              assert len(side) == 1 and len(cards) == 4
+              assert win.winfo_width() >= 1300 and side[0].winfo_ismapped(), "wide: sidebar hidden"
+              ImageGrab.grab().save(os.path.join(OUT, "wide.png"))
+              win.geometry("800x700+0+0"); win.update(); win.update()
+              assert not side[0].winfo_ismapped(), "narrow: sidebar shown"
+              ImageGrab.grab().save(os.path.join(OUT, "narrow.png"))
+              win.geometry("1330x1000+0+0"); win.update(); win.update()
+              assert side[0].winfo_ismapped(), "wide again: sidebar hidden"
+              print("WINDOW PASS"); win.destroy()
+          run(script, (1330, 1000))
+          PY
+          python "$RUNNER_TEMP/mk.py" "$RUNNER_TEMP/in"
+      - name: window wide-narrow-wide
+        shell: bash
+        run: |
+          python "$RUNNER_TEMP/wide.py" "$RUNNER_TEMP/shots" 2>&1 | tee w.log
+          grep -q "WINDOW PASS" w.log && ! grep -q Traceback w.log
+      - name: ui s1
+        shell: bash
+        run: |
+          python "$RUNNER_TEMP/winrun.py" s1 "$RUNNER_TEMP/in" "$RUNNER_TEMP/shots" 2>&1 | tee s.log
+          ! grep -q Traceback s.log && grep -q "error.log: 없음" s.log
+      - name: ui s3
+        shell: bash
+        run: |
+          python "$RUNNER_TEMP/winrun.py" s3 "$RUNNER_TEMP/in" "$RUNNER_TEMP/shots" 2>&1 | tee s.log
+          ! grep -q Traceback s.log && grep -q "error.log: 없음" s.log
+      - name: ui s5
+        shell: bash
+        run: |
+          python "$RUNNER_TEMP/winrun.py" s5 "$RUNNER_TEMP/in" "$RUNNER_TEMP/shots" 2>&1 | tee s.log
+          ! grep -q Traceback s.log && grep -q "error.log: 없음" s.log
+      - name: ui s6
+        shell: bash
+        run: |
+          python "$RUNNER_TEMP/winrun.py" s6 "$RUNNER_TEMP/in" "$RUNNER_TEMP/shots" 2>&1 | tee s.log
+          ! grep -q Traceback s.log && grep -q "S6 통과" s.log
+      - name: ui s7
+        shell: bash
+        run: |
+          python "$RUNNER_TEMP/winrun.py" s7 "$RUNNER_TEMP/in" "$RUNNER_TEMP/shots" 2>&1 | tee s.log
+          ! grep -q Traceback s.log
+      - name: ui s8
+        shell: bash
+        run: |
+          python "$RUNNER_TEMP/winrun.py" s8 "$RUNNER_TEMP/in" "$RUNNER_TEMP/shots" 2>&1 | tee s.log
+          ! grep -q Traceback s.log && grep -q "24/24 통과" s.log
+      - name: ui u1
+        shell: bash
+        run: |
+          python "$RUNNER_TEMP/winrun.py" u1 "$RUNNER_TEMP/in" "$RUNNER_TEMP/shots" 2>&1 | tee s.log
+          ! grep -q Traceback s.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: ${{ runner.temp }}/shots
