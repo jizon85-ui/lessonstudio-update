@@ -254,12 +254,70 @@ body.hc #prompt{border-color:#000}
 .states button{font-weight:800}
 .states button[aria-pressed=true]{background:var(--main);color:#fff;border-color:var(--main)}
 .states button.seen:not([aria-pressed=true])::after{content:" ✔"}
+/* 꾸밈(2026-12-22): 모양만 바꾼다. 흐린 그림자·계속 도는 움직임·새 요소는 쓰지 않는다 */
+body.pat-stars{background-image:radial-gradient(var(--accl) 3px,transparent 4px),radial-gradient(var(--line) 2px,transparent 3px);background-size:90px 90px,60px 60px;background-position:0 0,30px 45px}
+body.pat-zig{background-image:linear-gradient(135deg,var(--bar) 25%,transparent 25%),linear-gradient(225deg,var(--bar) 25%,transparent 25%);background-size:44px 44px;background-position:0 0,22px 0}
+body.pat-rainbow{background-image:linear-gradient(90deg,#ffd6d6,#ffe9c7,#fff7c2,#d8f3d0,#d3e8fb,#e6dbf8);background-size:100% 14px;background-repeat:no-repeat;background-position:0 100%}
+body.pat-cloud{background-image:radial-gradient(ellipse at 12% 18%,#fff 0 7%,transparent 7.3%),radial-gradient(ellipse at 20% 15%,#fff 0 6%,transparent 6.3%),radial-gradient(ellipse at 84% 70%,#fff 0 8%,transparent 8.3%),radial-gradient(ellipse at 76% 73%,#fff 0 6%,transparent 6.3%)}
+body::after{content:var(--em,"");position:fixed;right:.15em;bottom:1.1em;z-index:-1;font-size:6.5em;line-height:1;opacity:.13;transform:rotate(-10deg);pointer-events:none}
+body.hc::after,body.calm::after{content:none}
+#top button,#bottom button,#lv{box-shadow:0 3px 0 var(--edge)}
+#top #lv button,#top #panel button{box-shadow:none}
+#top button:active,#bottom button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--edge)}
+#top .dot,#top .dot:active{box-shadow:none;transform:none}
+#phase{border:3px solid var(--main);box-shadow:0 3px 0 var(--edge)}
+#stars{border-color:var(--acc);box-shadow:0 3px 0 var(--edge)}
+.dot::before{height:14px;margin-top:-7px;border-radius:7px}
+.dot.fin::before{background:var(--fin)}
+.dot.on::before{height:14px;margin-top:-7px;background:var(--main)}
+.dot.on::after{content:var(--em,"");position:absolute;left:50%;top:50%;transform:translate(-50%,-58%);font-size:.72em;line-height:1}
+body.hc .dot.on::before{height:20px;margin-top:-10px}
+#ttl{align-self:flex-start;padding:0 .25em;border-radius:.3em;background:linear-gradient(transparent 58%,var(--accl) 58%)}
+#ttl:empty{display:none}
+#prompt{box-shadow:0 4px 0 var(--line);padding:.2em .7em}
+#fb{align-self:center;max-width:100%;border-radius:999px;padding:.15em .9em .15em .3em}
+#fb.ok,#fb.hint,#fb.note{box-shadow:0 4px 0 rgba(0,0,0,.12)}
+.fbi{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.5em;height:1.5em;border-radius:50%;background:#fff;font-size:1em}
+#fb.ok .fbi{background:#2f8a4c;color:#fff}
+#work{justify-content:center}
+#work.ina{animation:workin .22s ease-out}#work.inb{animation:workin2 .22s ease-out}
+@keyframes workin{0%{opacity:0;transform:translateY(-10px)}100%{opacity:1;transform:none}}
+@keyframes workin2{0%{opacity:0;transform:translateY(-10px)}100%{opacity:1;transform:none}}
+.card{background:linear-gradient(#fff 60%,var(--bg))}
+.card.ok{background:#e6f5e9}.card.no{background:#f1f1f1}
+.pslot .card{background:transparent}
+.card.ok .badge{background:#2f8a4c;color:#fff;border-color:#2f8a4c;border-radius:999px;padding:0 .35em}
+.tray{background:rgba(255,255,255,.55);border-color:var(--edge)}
+.bin{padding:0 0 .3em;overflow:hidden;box-shadow:0 5px 0 var(--edge)}
+.bin .hd{background:var(--main);color:#fff;padding:.15em .4em}
+.bin .hd .art{background:#fff;border-radius:12px;padding:2px}
+.binbody{padding:0 .3em}
+.slot .num{top:4px;left:8px;background:var(--main);color:#fff;border-radius:999px;padding:0 .5em;font-size:.8em}
+.qhead,.rhead{align-self:flex-start;background:var(--main);color:#fff;border-radius:999px;padding:.05em .8em}
+.count{background:#fff;border:3px solid var(--line);border-radius:999px;padding:0 .6em}
+.count:empty{display:none}
+.strip{box-shadow:0 4px 0 var(--edge)}
+.clue{border-radius:999px}
+.scene,.cmpview,.labout,.pad{box-shadow:0 5px 0 var(--line)}
+.colorbox .scene{box-shadow:0 5px 0 var(--line)}
+.bigbtn{border-radius:999px;padding:.35em 1.2em}
+.finish{background:#fff;border:5px solid var(--acc);border-radius:calc(var(--rad) + 14px);box-shadow:0 8px 0 var(--accl);padding:.6em;align-self:center;flex:0 1 auto;min-width:min(100%,16em);margin:auto 0}
+.finish .stars{background:var(--accl);border-radius:999px;padding:.05em .6em}
+#bottom #prev,#bottom #next{border-radius:999px;padding:.25em 1.1em;font-size:.9em}
+#bottom #redo,#bottom #again{box-shadow:none;border-color:var(--line)}
+#next.go{box-shadow:0 3px 0 rgba(0,0,0,.3);animation:nudge .9s ease-in-out 3}
+@keyframes nudge{0%,100%{transform:none}50%{transform:translateX(8px)}}
+#panel{border-radius:calc(var(--rad) + 8px);box-shadow:0 8px 0 rgba(0,0,0,.18)}
+#panel .ths button{border-radius:999px;font-size:.78em;padding:.25em 0;letter-spacing:-.03em}
+@media (max-width:1500px){#lv>span:first-child{display:none}#lv{padding-left:4px}}
+body.hc #ttl{background:none}body.hc .card{background:#fff}
+@media (hover:hover){.card.choice:hover:not(.ok):not(.no),.card.piece:hover{border-color:var(--main)}#top button:hover,#bottom button:hover{border-color:var(--main)}}
 @media (max-height:760px) and (orientation:landscape){#top,#bottom{font-size:.8em;padding:.2em .5em}#top button,#bottom button{min-height:56px}}
 @media (max-width:900px){#top{gap:.2em;padding:.25em .3em}#top button{font-size:.62em;padding:.2em .35em}.seg{font-size:.62em;gap:2px}#phase,#stars{font-size:.62em}#lv{padding-left:.4em;font-size:.6em}#dots{order:9;flex-basis:100%}.dot{height:26px;max-width:none}#top{justify-content:space-between}}
 @media (max-width:2300px){#top .tx{display:none}}
 @media (orientation:portrait){.connect{column-gap:10%}.art img,.art canvas{max-height:calc(var(--ah,20vh)*var(--ak,var(--k,1)))}}
 @media (prefers-reduced-motion:no-preference){.card.ok{transition:background .2s}}
-@media (prefers-reduced-motion:reduce){#fb.ok,#stars.pop,.finish .big,.peek:not(.ok){animation:none}}
+@media (prefers-reduced-motion:reduce){#fb.ok,#stars.pop,.finish .big,.peek:not(.ok),#work.ina,#work.inb,#next.go{animation:none}}
 /*@@CUSTOM_CSS@@*/
 </style>
 </head>
@@ -982,17 +1040,17 @@ function runRounds(s,w){
  show();
 }
 /* 한 화면 맞춤: 내용이 화면보다 길면 글자·그림·칸을 함께 줄여 스크롤 없이 보이게 한다 */
-var fitJob=0,fitting=false,curK=1,capK=1,MAXK=1.45;
+var inFlip=false,fitJob=0,fitting=false,curK=1,capK=1,MAXK=1.45;
 var fitHooks=[];
 function fitNow(){
  fitJob=0;var st=$("stage"),root=document.documentElement,fs=parseFloat(getComputedStyle(document.body).fontSize)||32;
  function over(k,spare){root.style.setProperty("--k",String(k));st.style.paddingBottom=spare?(spare*k*fs)+"px":"";
   fitHooks.forEach(function(f){try{f();}catch(e){}});return st.scrollHeight>st.clientHeight+1;}
  var k=1,lo,hi,i,mid;
- if(over(1)){lo=0.42;hi=1;if(over(lo))k=lo;else{for(i=0;i<7;i++){mid=(lo+hi)/2;if(over(mid))hi=mid;else lo=mid;}k=lo;}if(fresh)capK=1;}
+ if(over(1)){lo=0.42;hi=1;if(over(lo))k=lo;else{for(i=0;i<5;i++){mid=(lo+hi)/2;if(over(mid))hi=mid;else lo=mid;}k=lo;}if(fresh)capK=1;}
  else{
   var top=fresh?($("work").querySelector(".colorbox")?1:MAXK):capK,cs=steps[cur]||{},sp=fresh?((cs.rounds&&cs.rounds.length)||cs.engine==="quiz"?3.2:1.4):0;
-  if(top>1){if(!over(top,sp))k=top;else{lo=1;hi=top;for(i=0;i<6;i++){mid=(lo+hi)/2;if(over(mid,sp))hi=mid;else lo=mid;}k=lo;}}
+  if(top>1){if(!over(top,sp))k=top;else{lo=1;hi=top;for(i=0;i<4;i++){mid=(lo+hi)/2;if(over(mid,sp))hi=mid;else lo=mid;}k=lo;}}
   if(fresh)capK=k;}
  k=Math.round(k*1000)/1000;over(k);
  if(k!==curK){curK=k;fitting=true;try{window.dispatchEvent(new Event("resize"));}catch(e){}fitting=false;}
@@ -1002,7 +1060,7 @@ window.addEventListener("resize",function(){if(!fitting){fresh=true;fitSoon();}}
 document.addEventListener("fullscreenchange",function(){fresh=true;fitSoon();});
 document.addEventListener("webkitfullscreenchange",function(){fresh=true;fitSoon();});
 document.addEventListener("artready",fitSoon,true);
-try{new MutationObserver(fitSoon).observe($("stage"),{childList:true,subtree:true,characterData:true});}catch(e){}
+var MO=null;try{MO=new MutationObserver(fitSoon);MO.observe($("stage"),{childList:true,subtree:true,characterData:true});}catch(e){}
 function dots(){var d=$("dots");d.textContent="";steps.forEach(function(s,i){var b=btn("dot"+(i===cur?" on":finished[i]?" fin":""),"",function(){if(i!==cur)go(i);});
  b.title=(i+1)+". "+(s.title||s.phase||"");b.setAttribute("aria-label",(i+1)+"번째 단계로 가기");d.appendChild(b);});}
 function render(){
@@ -1014,7 +1072,7 @@ function render(){
  lastSay=s.say||s.prompt||s.title||"";
  try{if(s.rounds&&s.rounds.length&&E[s.engine]&&s.engine!=="quiz"&&s.engine!=="review"&&s.engine!=="custom")runRounds(s,w);
   else (E[s.engine]||E.none)(s,w,mkApi(s));}catch(e){if(window.console)console.error(e);w.textContent="";E.none(s,w,mkApi(s));}
- $("stage").scrollTop=0;fresh=true;fitNow();say(lastSay);
+ w.className=(inFlip=!inFlip)?"ina":"inb";$("stage").scrollTop=0;fresh=true;fitNow();if(MO)MO.takeRecords();say(lastSay);
 }
 function go(i){cur=Math.max(0,Math.min(steps.length-1,i));memo={at:-1,n:0};try{sessionStorage.setItem(KEY,String(cur));}catch(e){}render();}
 function setLevel(n){level=n;[].forEach.call(document.querySelectorAll("#lv button"),function(b){b.setAttribute("aria-pressed",String(+b.dataset.lv===n));});}
@@ -1029,10 +1087,14 @@ var THEMES={
  "꽃밭":["#fff3f6","#4d1c30","#fbdde6","#f0bccb","#dc9bb0","#b0336a","#e0902a","#f6d49a","#e08aaa","26px","blobs","flower","🌸"],
  "레몬":["#fffbe6","#3b3410","#f7edb5","#e6d98a","#cbbb5e","#6d5f00","#d9502b","#f7c3b3","#c4b24a","12px","grid","star","🍋"],
  "민트":["#effaf7","#0f3d3a","#d5f0ea","#aedcd2","#85c2b6","#0e7268","#e56b4e","#f8c9bd","#6cc0b2","22px","dots","heart","🍃"],
- "초코":["#faf4ec","#3e2a1c","#eee0cf","#dcc7ad","#c0a585","#7a4a22","#2e9d4f","#bfe6c9","#c09a72","12px","stripes","confetti","🧸"]};
+ "초코":["#faf4ec","#3e2a1c","#eee0cf","#dcc7ad","#c0a585","#7a4a22","#2e9d4f","#bfe6c9","#c09a72","12px","stripes","confetti","🧸"],
+ "밤하늘":["#f3f4fc","#1b2150","#dfe2f6","#c3c8ea","#a0a7d6","#2b3a8c","#d98a00","#fbe3a6","#8f9ad6","22px","stars","star","🌙"],
+ "딸기":["#fff5f3","#4a1616","#fbe0dc","#f0c0b9","#de9d94","#b8242c","#2e8b4c","#c5e8cf","#e08f88","26px","zig","heart","🍓"],
+ "구름":["#f4f6f8","#22303a","#e3e8ec","#c9d2d9","#a9b6c0","#445766","#c9741a","#f3d9b6","#9fb0bd","16px","cloud","bubble","☁️"],
+ "무지개":["#fdfdff","#1f2452","#e9ecfb","#ccd3f3","#a9b3e6","#3b4fc4","#e0559a","#f9cfe3","#96a3e6","26px","rainbow","confetti","🌈"]};
 var VARS=["--bg","--ink","--bar","--line","--edge","--main","--acc","--accl","--fin","--rad"],TN=Object.keys(THEMES),TH=[],theme="",fxOn=true,fxN=0;
 function setTheme(nm){if(!THEMES[nm]||L.contrast)return;theme=nm;var v=THEMES[nm],r=document.documentElement;VARS.forEach(function(k,i){r.style.setProperty(k,v[i]);});
- document.body.className=document.body.className.replace(/\bpat-\S+/g,"").trim();if(v[10])document.body.classList.add("pat-"+v[10]);TH=[v[10],v[11],nm,v[12]];}
+ document.body.className=document.body.className.replace(/\bpat-\S+/g,"").trim();if(v[10])document.body.classList.add("pat-"+v[10]);TH=[v[10],v[11],nm,v[12]];r.style.setProperty("--em",'"'+v[12]+'"');}
 /* 칭찬 효과: 별·색종이·풍선·하트·비눗방울·꽃. 움직임 줄이기를 켠 기기나 '끔'에서는 나오지 않는다 */
 var FXS={star:["fall",["⭐","🌟","✨"]],confetti:["fall",null],balloon:["rise",["🎈","🎈","🎉"]],heart:["rise",["💖","💛","💚","💙"]],bubble:["rise","bub"],flower:["fall",["🌸","🌼","🌷"]],burst:["burst",["⭐","✨","🎉","🌟"]]};
 var FXK=["star","confetti","balloon","heart","bubble","flower"],BITS=["#e53935","#fb8c00","#fdd835","#2e9d4f","#1e6fd9","#8e44ad","#f48fb1"];
@@ -1089,7 +1151,7 @@ var LVMSG={1:"★ 쉽게: 보기를 줄이고, 틀리면 맞는 쪽을 알려 �
 var fs=$("full"),root=document.documentElement,fsOn=root.requestFullscreen||root.webkitRequestFullscreen,fsOff=document.exitFullscreen||document.webkitExitFullscreen;
 if(!fsOn)fs.style.display="none";
 fs.onclick=function(){try{if(document.fullscreenElement||document.webkitFullscreenElement)fsOff.call(document);else fsOn.call(root);}catch(e){}};
-if(L.contrast)document.body.classList.add("hc");
+if(L.contrast)document.body.classList.add("hc");if(L.calm)document.body.classList.add("calm");
 if(L.startSilent)sound=false;sndLabel();
 (function(){var h=0,s=String(L.title||""),i,nm=keep("ls-theme:"+s);for(i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;
  setTheme(THEMES[nm]?nm:THEMES[L.theme]?L.theme:TN[h%TN.length]);if(keep("ls-fx")==="0")fxOn=false;if(L.contrast)$("deco").title="칭찬 효과·목소리";})();

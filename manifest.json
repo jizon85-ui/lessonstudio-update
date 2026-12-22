@@ -1,8 +1,8 @@
 {
- "version": "2026.12.22.6",
+ "version": "2026.12.22.7",
  "exe": 2,
  "min_exe": 2,
- "notes": "프로그램 창을 더 보기 좋게: 위쪽 색 띠, 또렷한 단추와 체크 칸, 얇은 진행 막대(속도는 그대로)",
+ "notes": "수업 화면이 더 예뻐짐: 화면 색 12가지, 새 단추·카드 모양, 단계 넘김이 더 빨라짐",
  "files": {
   "studio.py": {
    "sha256": "9e8653d4e07b374d098cedf7b02d793cb4d47d28c0fd789250500a4f835b3819",
@@ -17,8 +17,8 @@
    "size": 5322
   },
   "lesson_template.html": {
-   "sha256": "3b023fdef25044777366e1dc563e3e0f5de4c7d39b249c76d2e57dacdd09a7ff",
-   "size": 96932
+   "sha256": "4ef52b5d8df5228ed4f330a29adfc86c3ec3e4222242a06caedd2662e145c4a1",
+   "size": 102675
   },
   "example_lesson.json": {
    "sha256": "17546c100bbf8b4b58555a1f6d56de675456cc70593c06aa0696694fe3d78a36",
@@ -37,7 +37,7 @@
    "size": 17102
   },
   "version.json": {
-   "sha256": "58593c68b0ae27848eb9dda4fa22aae7e2f4938f919d9bf6c34804f2d05fd85f",
+   "sha256": "75e87e6816cf6b5fd4aa53fb5e894a777f4fd9d38ea7f93a35d34828185572f3",
    "size": 37
   },
   "art_library.json": {
