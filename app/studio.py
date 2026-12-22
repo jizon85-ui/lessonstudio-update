@@ -2795,7 +2795,7 @@ def main():
             t.after(12000, lambda: t.winfo_exists() and t.destroy())
         except tk.TclError:
             pass
-    cols.columnconfigure(0, weight=1, uniform="c")       # 왼쪽: 자료·학생, 오른쪽: 주제·맞춤
+    cols.columnconfigure(0, weight=1, uniform="c")       # 왼쪽: 자료·주제, 오른쪽: 맞춤·학생
     cols.columnconfigure(1, weight=1, uniform="c")
     cols.rowconfigure(0, weight=1)
     left, right = ttk.Frame(cols), ttk.Frame(cols)
@@ -2804,17 +2804,18 @@ def main():
 
     # --- 수업 자료
     box = card(left, "1", "수업 자료", "mint", "books", fill="both", expand=True)
-    hint = ttk.Label(box, text="교과서·PPT·활동지를 넣어 주세요. 한 차시 분량만 넣으면 더 빨라요.", style="Card.Small.TLabel")
+    hint = ttk.Label(box, text="교과서·PPT·활동지를 넣어 주세요. 한 차시 분량만 넣으면 더 빨라요.\n"
+                               "PDF · PPTX · DOCX · 한글(HWP·HWPX) · 그림 · TXT", style="Card.Small.TLabel", justify="left")
     hint.pack(anchor="w")
     well, edge = rounded(box, "Well")
     well.pack(fill="both", expand=True, pady=8)
-    listbox = tk.Listbox(well, height=4, font=("맑은 고딕", 11), selectmode="extended", background=THEME["field"], relief="flat",
+    listbox = tk.Listbox(well, height=3, font=("맑은 고딕", 11), selectmode="extended", background=THEME["field"], relief="flat",
                          **dict(dict(borderwidth=2 if LOOK else 8, highlightthickness=1, highlightbackground=THEME["line"], highlightcolor=THEME["accent"]), **edge),
                          selectbackground=THEME["soft_hover"], selectforeground=THEME["ink"], activestyle="none")
     listbox.pack(fill="both", expand=True)
-    EMPTY_TEXT = "여기에 파일을 놓거나\n‘자료 추가’를 눌러 주세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · 한글(HWP·HWPX) · 그림 · TXT"
-    empty = tk.Label(listbox, text=("" if LOOK else "＋\n") + EMPTY_TEXT, background=THEME["field"], image=icon("folder", THEME["field"]),
-                     compound="top", foreground=THEME["muted"], font=("맑은 고딕", 11), justify="center")
+    # 파일 놓는 곳은 작게 둔다(사용자 요청). 넣을 수 있는 파일 종류는 위의 작은 글로 옮겼다.
+    empty = tk.Label(listbox, text="  여기에 파일을 놓거나 ‘자료 추가’를 눌러 주세요\n  캡처한 그림은 Ctrl+V로 바로 넣어요", background=THEME["field"],
+                     image=icon("folder", THEME["field"]), compound="left", foreground=THEME["muted"], font=("맑은 고딕", 10), justify="left")
     empty.place(relx=0.5, rely=0.5, anchor="center")
 
     def add_files(paths):
@@ -2899,7 +2900,7 @@ def main():
     button(row, "모두 비우기", clear_files, style="Card.TButton").pack(side="left")
 
     # --- 대상·요청
-    row = card(right, "3", "대상과 주제", "sky", "target", fill="x")
+    row = card(left, "2", "대상과 주제", "sky", "target", fill="x", pady=(12, 0))
     row.columnconfigure(1, weight=1)
     ttk.Label(row, text="과목 · 학년", style="Card.TLabel").grid(row=0, column=0, sticky="w")
     line = tk.Frame(row, background=THEME["card"])      # 과목과 학년을 한 줄에 둬서 카드가 화면에 다 들어오게 한다
@@ -2980,7 +2981,7 @@ def main():
         ttk.Button(d, text="완료", command=ok, style="Accent.TButton").grid(row=base + 2, column=2, sticky="e", pady=10)
         adapt(d, 0, 1, 2)
 
-    row = card(right, "4", "수업 맞춤 (선택)", "lemon", "palette", fill="x", pady=(12, 0))
+    row = card(right, "3", "수업 맞춤 (선택)", "lemon", "palette", fill="both", expand=True)
     act_button = button(row, "", lambda: choose("수업에 넣고 싶은 활동", PRESETS, AUTO_ACTIVITY, chosen_activities, "activity"),
                         style="Wide.Card.TButton")
     act_button.pack(fill="x")
@@ -2989,16 +2990,16 @@ def main():
     sup_button.pack(fill="x", pady=(6, 0))
     ttk.Label(row, text="꼭 넣고 싶은 내용 (직접 작성 · 가장 먼저 반영)", style="Card.TLabel").pack(anchor="w", pady=(8, 2))
     note, edge = rounded(row, "Note")
-    note.pack(fill="x")
+    note.pack(fill="both", expand=True)      # 줄어든 파일 놓는 곳 대신 이 칸이 남는 자리를 쓴다
     must_box = tk.Text(note, height=2, font=("맑은 고딕", 11), wrap="word", borderwidth=0, padx=4 if LOOK else 8, pady=2 if LOOK else 6, undo=True, **edge)
-    must_box.pack(fill="x")
+    must_box.pack(fill="both", expand=True)
     worksheet = tk.BooleanVar(value=False)
     ttk.Checkbutton(row, text="넣은 활동지를 그대로 화면으로 옮기기", variable=worksheet, style="Card.TCheckbutton").pack(anchor="w", pady=(4, 0))
     writing = tk.BooleanVar(value=bool(settings.get("writing", True)))
     ttk.Checkbutton(row, text="글씨 쓰기(따라쓰기) 활동 넣기", variable=writing, style="Card.TCheckbutton").pack(anchor="w", pady=(2, 0))
 
     # --- 학생·지침
-    row = card(left, "2", "우리 반 학생", "pink", "kids", fill="x", pady=(12, 0))
+    row = card(right, "4", "우리 반 학생", "pink", "kids", fill="x", pady=(12, 0))
     student_label = tk.StringVar()
 
     def refresh():
@@ -3660,7 +3661,7 @@ def main():
     if enable_drop(listbox, add_files):
         enable_drop(empty, add_files)
     else:
-        empty.configure(text=("" if LOOK else "＋\n") + "‘자료 추가’를 눌러 파일을 넣어 주세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · 한글(HWP·HWPX) · 그림 · TXT")
+        empty.configure(text="  ‘자료 추가’를 눌러 파일을 넣어 주세요\n  캡처한 그림은 Ctrl+V로 바로 넣어요")
     check_connection()
     poll()
     win.mainloop()
