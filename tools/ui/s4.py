@@ -9,7 +9,7 @@ def script(win):
     PLAN["activities"][1]["for"]="학생1"
     prev=find(win,"활동안 미리 보기",ttk.Button)
     t0=time.time(); prev.invoke()
-    box=[w for w in walk(win) if isinstance(w,tk.Text)][0]
+    box=[w for w in walk(win) if isinstance(w,tk.Text) and int(w.cget("height"))==5][0]   # 활동안 글 상자
     def p1():
         print("1st plan %.1fs"%(time.time()-t0)); txt=box.get("1.0","end"); print([(str(w),len(w.get("1.0","end"))) for w in walk(win) if isinstance(w,tk.Text)],asked); assert "김하늘" in txt, txt
         # 활동안 새로 받기 → 자료 다시 안 읽음

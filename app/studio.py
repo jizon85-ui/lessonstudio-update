@@ -30,6 +30,11 @@ import lesson_core as core
 import updater
 
 try:
+    import studio_look
+except Exception:  # 꾸밈 파일이 없거나 고장 나면 단순한 모양으로 연다
+    studio_look = None
+
+try:
     from PIL import Image
 except Exception:  # Pillow가 없어도 동작하되 그림을 줄이지 못한다
     Image = None
@@ -1944,22 +1949,49 @@ def main():
         pass
     zoom = max(1.0, min(2.5, win.winfo_fpixels("1i") / 96.0))
     width = min(int(980 * zoom), win.winfo_screenwidth() - 40)
-    height = min(int(900 * zoom), win.winfo_screenheight() - 90)
+    height = min(int(960 * zoom), win.winfo_screenheight() - 90)
     win.geometry("%dx%d" % (width, height))
     win.minsize(min(width, int(520 * zoom)), min(height, int(420 * zoom)))
     saved = str(settings.get("geometry") or "")
     m = re.match(r"^(\d+)x(\d+)\+(-?\d+)\+(-?\d+)$", saved)
     if m:  # 지난번 창 크기와 위치를 되살린다(화면 밖이면 무시)
         gw, gh, gx, gy = (int(v) for v in m.groups())
+        if not settings.get("fit_960") and gh < height:   # 새 모양은 카드가 조금 더 크다: 예전에 기억한 창 높이를 한 번만 키운다
+            gh, gy = height, max(0, min(gy, win.winfo_screenheight() - 90 - height))
+            saved = "%dx%d+%d+%d" % (gw, gh, gx, gy)
         if gw >= 400 and gh >= 300 and -20 <= gx < win.winfo_screenwidth() - 100 and -20 <= gy < win.winfo_screenheight() - 100:
             win.geometry(saved)
+    settings["fit_960"] = True
     if settings.get("zoomed"):
         try:
             win.state("zoomed")
         except tk.TclError:
             pass
+    LOOK = None      # 아기자기한 모양(그림은 여기서 한 번만 만든다). 설정에서 ‘단순한 모양’을 고르면 None
+    if studio_look and settings.get("look") != "classic":
+        classic = dict(THEME)
+        try:
+            THEME.update(studio_look.PALETTE)
+            LOOK = studio_look.apply(win, tk, ttk, zoom, HERE, ROOT)
+        except Exception:
+            THEME.update(classic)
+            LOOK = None
+    if not LOOK:
+        apply_theme(win, tk, ttk)
     BG = THEME["bg"]
-    apply_theme(win, tk, ttk)
+
+    def icon(name, bg=None):
+        return LOOK.icon(name, bg or THEME["card"]) if LOOK else ""
+
+    def button_icon(b, name, sun=False):
+        """단추 글 앞에 작은 그림을 붙인다(아기자기한 모양일 때만)."""
+        if LOOK:
+            S = studio_look.SUN
+            img = (LOOK.icon_states(name, S["face"], disabled=S["off"], pressed=S["press"], active=S["hover"]) if sun
+                   else LOOK.icon_states(name, "#ffffff", disabled="#f8f2ea", pressed="#ffe9d0", active="#fff4e6"))
+            if img:
+                b.configure(image=img, compound="left")
+        return b
 
     files, events = [], queue.Queue()
     chosen_activities, chosen_supports = [], []
@@ -1970,26 +2002,50 @@ def main():
 
     top = ttk.Frame(win, style="Head.TFrame", padding=(22, 10, 22, 10))     # 맨 위 색 띠
     top.pack(fill="x")
-    body = ttk.Frame(win, padding=(22, 8, 22, 14))
+    body = ttk.Frame(win, padding=(22, 10, 22, 12) if LOOK else (22, 8, 22, 14))
     body.pack(fill="both", expand=True)
     brand = ttk.Frame(top, style="Head.TFrame")
     brand.pack(side="left")
+    if icon("logo"):
+        ttk.Label(brand, image=icon("logo", THEME["head"]), style="Title.TLabel").pack(side="left", padx=(0, 8))
     ttk.Label(brand, text="수업공방", style="Title.TLabel").pack(side="left")
     brand_note = ttk.Label(brand, text="우리 반 맞춤 수업 만들기", style="HeadSub.TLabel")
     brand_note.pack(side="left", padx=(10, 0), pady=(8, 0))
-    status = tk.StringVar(value="자료를 넣고 ‘활동안 미리 보기’를 눌러 주세요. 자료 없이 누르면 분리배출 예시 수업을 바로 만듭니다.")
+    hour = time.localtime().tm_hour
+    hello = "좋은 아침이에요" if 5 <= hour < 11 else ("안녕하세요" if hour < 17 else "오늘도 수고 많으셨어요")
+    status = tk.StringVar(value=hello + ", 선생님! 자료를 넣고 ‘활동안 미리 보기’를 눌러 주세요. 자료 없이 누르면 예시 수업을 만들어요.")
 
-    def card(parent, step, title, **grid):
-        """번호와 제목이 붙은 흰 카드. 안쪽 프레임을 돌려준다."""
-        outer = ttk.Frame(parent, style="Card.TFrame", padding=(18, 13, 18, 15))
-        outer.grid(**grid)
-        line = tk.Frame(outer, background=THEME["card"])
-        line.pack(fill="x", pady=(0, 8))
-        ttk.Label(line, text=step, style="Step.Card.TLabel").pack(side="left")
-        ttk.Label(line, text=title, style="Head.Card.TLabel").pack(side="left", padx=(8, 0))
+    def card(parent, step, title, color="mint", art="", **grid):
+        """번호와 제목이 붙은 흰 카드. 안쪽 프레임을 돌려준다. (아기자기한 모양에서는 카드마다 머리띠 색과 작은 그림이 다르다)"""
+        if not LOOK:
+            outer = ttk.Frame(parent, style="Card.TFrame", padding=(18, 13, 18, 15))
+            outer.pack(**grid)
+            line = tk.Frame(outer, background=THEME["card"])
+            line.pack(fill="x", pady=(0, 8))
+            ttk.Label(line, text=step, style="Step.Card.TLabel").pack(side="left")
+            ttk.Label(line, text=title, style="Head.Card.TLabel").pack(side="left", padx=(8, 0))
+        else:
+            cap, band = color.capitalize(), LOOK.band(color)
+            outer = ttk.Frame(parent, style=cap + ".Card.TFrame", padding=(LOOK.px(16), 1, LOOK.px(16), LOOK.px(13)))
+            outer.pack(**grid)
+            line = tk.Frame(outer, background=band, height=LOOK.card_top - 1)
+            line.pack(fill="x", pady=(0, LOOK.px(10)))
+            line.pack_propagate(False)
+            ttk.Label(line, text=step, image=LOOK.badge(color), compound="center", style=cap + ".Num.TLabel").pack(side="left")
+            ttk.Label(line, text=title, style=cap + ".Head.Card.TLabel").pack(side="left", padx=(8, 0))
+            if icon(art):
+                ttk.Label(line, image=icon(art, band), style=cap + ".Band.TLabel").pack(side="right")
         inner = tk.Frame(outer, background=THEME["card"])
         inner.pack(fill="both", expand=True)
         return inner
+
+    def rounded(parent, kind):
+        """글 상자·목록을 넣는 둥근 테두리 틀(단순한 모양에서는 그냥 틀). (바깥 틀, 안에 넣는 것의 테두리 설정)"""
+        if LOOK:
+            pad = LOOK.px(8)
+            return ttk.Frame(parent, style=kind + ".TFrame", padding=(pad, pad, pad, pad + (LOOK.px(2) if kind == "Paper" else 0))), {
+                "highlightthickness": 0}
+        return ttk.Frame(parent, style="Card.TFrame" if kind in ("Well", "Note") else "TFrame"), {}
 
     # --- AI 계정
     provider = tk.StringVar(value=settings["provider"] if settings["provider"] in ("Claude", "ChatGPT", "Gemini") else "Claude")
@@ -2073,7 +2129,12 @@ def main():
             box.configure(background=BG, padx=22, pady=18)
             box.transient(win)
             box.resizable(False, False)
-            ttk.Label(box, text=title, style="Big.TLabel").pack(anchor="w")
+            head = ttk.Frame(box)
+            head.pack(anchor="w")
+            if icon("grow1", BG):
+                waiting["icon"] = ttk.Label(head, image=icon("grow1", BG))
+                waiting["icon"].pack(side="left", padx=(0, 8))
+            ttk.Label(head, text=title, style="Big.TLabel").pack(side="left")
             ttk.Label(box, text=message, justify="left", wraplength=int(460 * zoom)).pack(anchor="w", pady=(8, 10))
             waiting["clock"] = tk.StringVar()
             ttk.Label(box, textvariable=waiting["clock"], style="Clock.TLabel").pack(anchor="w")
@@ -2103,15 +2164,36 @@ def main():
 
     def close_wait():
         box = waiting.pop("win", None)
+        waiting.pop("icon", None)
         if box:
             try:
                 box.destroy()
             except tk.TclError:
                 pass
 
+    grown = [0]
+
+    def grow():
+        """기다리는 동안 말풍선의 병아리 자리에 새싹이 꽃으로 자란다(0.7초마다 그림 한 장만 바꾼다)."""
+        if not tip_icon:
+            return
+        step = 1 + int((time.time() - busy_since[0]) / 0.7) % 4 if busy_since[0] else 0
+        if step != grown[0]:
+            grown[0] = step
+            img = icon("grow%d" % step if step else "chick", studio_look.TIP[0])
+            if img:
+                tip_icon.configure(image=img)
+            mark = waiting.get("icon")
+            if mark and step:
+                try:
+                    mark.configure(image=icon("grow%d" % step, BG))
+                except tk.TclError:
+                    pass
+
     def idle():
         close_wait()
         busy_since[0] = None
+        grow()
         bar.stop()
         bar.configure(mode="determinate", value=0)
         detail.set("")
@@ -2201,6 +2283,7 @@ def main():
             pass
         if busy_since[0]:
             elapsed.set(clock(time.time() - busy_since[0]) + " 지남" + ((" · " + usual_note[0]) if usual_note[0] else ""))
+            grow()
         win.after(150, poll)
 
     def log(msg):
@@ -2453,13 +2536,20 @@ def main():
             except ValueError:
                 settings["timeout_min"] = 15
             settings["auto_update"] = bool(auto.get())
+            was = settings.get("look") == "classic"
+            settings["look"] = "classic" if plain.get() else "cute"
             save_settings(settings)
             d.destroy()
+            if was != bool(plain.get()):
+                status.set("창 모양을 바꿨어요. 수업공방을 닫았다가 다시 열면 " + ("단순한 모양" if plain.get() else "아기자기한 모양") + "으로 보여요.")
         auto = tk.BooleanVar(value=bool(settings.get("auto_update", True)))
         ttk.Separator(d, orient="horizontal").grid(row=7, column=0, columnspan=2, sticky="we", pady=(12, 8))
         ttk.Checkbutton(d, text="새 버전이 나오면 자동으로 받기 (지금 버전 %s)" % VERSION, variable=auto).grid(row=8, column=0, columnspan=2, sticky="w")
+        plain = tk.BooleanVar(value=settings.get("look") == "classic")
+        ttk.Checkbutton(d, text="단순한 모양으로 보기 (창이 느리게 움직일 때 켜세요 · 다시 열면 바뀝니다)", variable=plain).grid(
+            row=9, column=0, columnspan=2, sticky="w", pady=(4, 0))
         fr = ttk.Frame(d)
-        fr.grid(row=9, column=0, columnspan=2, sticky="we", pady=(8, 0))
+        fr.grid(row=10, column=0, columnspan=2, sticky="we", pady=(8, 0))
 
         def check_now():
             status.set("새 버전이 있는지 확인하는 중…")
@@ -2502,12 +2592,21 @@ def main():
     button(top, "계정 연결", login, width=0, style="Head.TButton").pack(side="right", padx=6)
     for name in ("Gemini", "ChatGPT", "Claude"):
         ttk.Radiobutton(top, text=name, value=name, variable=provider, style="Head.Seg.TRadiobutton", command=check_connection).pack(side="right", padx=1)
-    status_label = ttk.Label(body, textvariable=status, style="Sub.TLabel", wraplength=880, justify="left")
-    status_label.pack(anchor="w", fill="x", pady=(2, 8))
+    tip_icon = None
+    if LOOK:         # 안내 글은 병아리가 말하는 노란 말풍선에 담는다
+        tip = ttk.Frame(body, style="Tip.TFrame", padding=(LOOK.px(12), LOOK.px(7), LOOK.px(14), LOOK.px(9)))
+        tip.pack(fill="x", pady=(0, 10))
+        tip_icon = ttk.Label(tip, image=icon("chick", studio_look.TIP[0]), style="Tip.TLabel")
+        tip_icon.pack(side="left", padx=(0, LOOK.px(8)))
+        status_label = ttk.Label(tip, textvariable=status, style="Tip.TLabel", wraplength=800, justify="left")
+        status_label.pack(side="left", fill="x", expand=True)
+    else:
+        status_label = ttk.Label(body, textvariable=status, style="Sub.TLabel", wraplength=880, justify="left")
+        status_label.pack(anchor="w", fill="x", pady=(2, 8))
     wrap_now = [880]
     wrap_labels = [status_label]
 
-    note_shown = [True, False]
+    note_shown = [True, False, False]
     theme_style = ttk.Style(win)
 
     def rewrap(e):
@@ -2523,14 +2622,23 @@ def main():
         tight = e.width < 700 * zoom         # 더 좁으면 윗줄 단추의 여백도 줄인다
         if tight != note_shown[1]:
             note_shown[1] = tight
-            theme_style.configure("Head.TButton", padding=(6, 5) if tight else (12, 5))
-            theme_style.configure("Head.Seg.TRadiobutton", padding=(7, 5) if tight else (13, 5))
+            theme_style.configure("Head.TButton", padding=LOOK.head_pad(tight) if LOOK else ((6, 5) if tight else (12, 5)))
+            theme_style.configure("Head.Seg.TRadiobutton", padding=LOOK.seg_pad(tight) if LOOK else ((7, 5) if tight else (13, 5)))
             settings_button.configure(text="⚙" if tight else "⚙ 설정")
+        narrow = e.width < 640 * zoom        # 아주 좁으면 카드를 한 줄로 세운다(오른쪽 카드가 아래로)
+        if narrow != note_shown[2]:
+            note_shown[2] = narrow
+            try:
+                left.grid_configure(columnspan=2 if narrow else 1, padx=0 if narrow else (0, 7))
+                right.grid_configure(row=1 if narrow else 0, column=0 if narrow else 1, columnspan=2 if narrow else 1,
+                                     padx=0 if narrow else (7, 0), pady=(12, 0) if narrow else 0)
+            except NameError:
+                note_shown[2] = not narrow
         want = max(240, e.width - 60)
         if abs(want - wrap_now[0]) > 24:   # 크기가 눈에 띄게 바뀔 때만 다시 줄바꿈
             wrap_now[0] = want
             for w in wrap_labels:
-                w.configure(wraplength=want)
+                w.configure(wraplength=want - (LOOK.px(70) if LOOK and w is status_label else 0))
     body.bind("<Configure>", rewrap)
 
     # --- 화면 전환(탭): 수업 만들기 / 활동안
@@ -2548,7 +2656,7 @@ def main():
     conn_label.pack(side="right", padx=(4, 2))
 
     foot = ttk.Frame(body)
-    foot.pack(side="bottom", fill="x", pady=(8, 0))
+    foot.pack(side="bottom", fill="x", pady=(4, 0))
     pages = ttk.Frame(body)
     pages.pack(fill="both", expand=True)
 
@@ -2687,20 +2795,26 @@ def main():
             t.after(12000, lambda: t.winfo_exists() and t.destroy())
         except tk.TclError:
             pass
-    cols.columnconfigure(0, weight=5, uniform="c")
-    cols.columnconfigure(1, weight=4, uniform="c")
-    cols.rowconfigure(2, weight=1)
+    cols.columnconfigure(0, weight=1, uniform="c")       # 왼쪽: 자료·학생, 오른쪽: 주제·맞춤
+    cols.columnconfigure(1, weight=1, uniform="c")
+    cols.rowconfigure(0, weight=1)
+    left, right = ttk.Frame(cols), ttk.Frame(cols)
+    left.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
+    right.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
 
     # --- 수업 자료
-    box = card(cols, "1", "수업 자료", row=0, column=0, rowspan=3, sticky="nsew", padx=(0, 12))
-    hint = ttk.Label(box, text="교과서·PPT·활동지를 넣으세요. 한 차시 분량만 넣으면 더 빨라요.", style="Card.Small.TLabel")
+    box = card(left, "1", "수업 자료", "mint", "books", fill="both", expand=True)
+    hint = ttk.Label(box, text="교과서·PPT·활동지를 넣어 주세요. 한 차시 분량만 넣으면 더 빨라요.", style="Card.Small.TLabel")
     hint.pack(anchor="w")
-    listbox = tk.Listbox(box, height=5, font=("맑은 고딕", 11), selectmode="extended", background=THEME["field"], relief="flat", borderwidth=8,
-                         highlightthickness=1, highlightbackground=THEME["line"], highlightcolor=THEME["accent"],
+    well, edge = rounded(box, "Well")
+    well.pack(fill="both", expand=True, pady=8)
+    listbox = tk.Listbox(well, height=4, font=("맑은 고딕", 11), selectmode="extended", background=THEME["field"], relief="flat",
+                         **dict(dict(borderwidth=2 if LOOK else 8, highlightthickness=1, highlightbackground=THEME["line"], highlightcolor=THEME["accent"]), **edge),
                          selectbackground=THEME["soft_hover"], selectforeground=THEME["ink"], activestyle="none")
-    listbox.pack(fill="both", expand=True, pady=8)
-    empty = tk.Label(listbox, text="＋\n여기에 파일을 놓거나\n‘자료 추가’를 누르세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · 한글(HWP·HWPX) · 그림 · TXT", background=THEME["field"],
-                     foreground=THEME["muted"], font=("맑은 고딕", 11), justify="center")
+    listbox.pack(fill="both", expand=True)
+    EMPTY_TEXT = "여기에 파일을 놓거나\n‘자료 추가’를 눌러 주세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · 한글(HWP·HWPX) · 그림 · TXT"
+    empty = tk.Label(listbox, text=("" if LOOK else "＋\n") + EMPTY_TEXT, background=THEME["field"], image=icon("folder", THEME["field"]),
+                     compound="top", foreground=THEME["muted"], font=("맑은 고딕", 11), justify="center")
     empty.place(relx=0.5, rely=0.5, anchor="center")
 
     def add_files(paths):
@@ -2785,21 +2899,23 @@ def main():
     button(row, "모두 비우기", clear_files, style="Card.TButton").pack(side="left")
 
     # --- 대상·요청
-    row = card(cols, "2", "대상과 주제", row=0, column=1, sticky="new")
+    row = card(right, "3", "대상과 주제", "sky", "target", fill="x")
     row.columnconfigure(1, weight=1)
-    ttk.Label(row, text="과목", style="Card.TLabel").grid(row=0, column=0, sticky="w")
+    ttk.Label(row, text="과목 · 학년", style="Card.TLabel").grid(row=0, column=0, sticky="w")
+    line = tk.Frame(row, background=THEME["card"])      # 과목과 학년을 한 줄에 둬서 카드가 화면에 다 들어오게 한다
+    line.grid(row=0, column=1, sticky="we", padx=(10, 0))
     subject = tk.StringVar(value=settings.get("subject") or core.SUBJECT_AUTO)
-    ttk.Combobox(row, textvariable=subject, values=[core.SUBJECT_AUTO] + list(core.SUBJECTS)).grid(row=0, column=1, sticky="we", padx=(10, 0))
-    ttk.Label(row, text="대상 학년", style="Card.TLabel").grid(row=1, column=0, sticky="w", pady=(8, 0))
     grade = tk.StringVar(value=settings.get("grade") or "초6")
-    ttk.Combobox(row, textvariable=grade, values=GRADES, width=7).grid(row=1, column=1, sticky="w", padx=(10, 0), pady=(8, 0))
+    ttk.Combobox(line, textvariable=grade, values=GRADES, width=6, style="Card.TCombobox").pack(side="right", padx=(6, 0))
+    ttk.Combobox(line, textvariable=subject, values=[core.SUBJECT_AUTO] + list(core.SUBJECTS), width=8, style="Card.TCombobox").pack(
+        side="left", fill="x", expand=True)
     ttk.Label(row, text="단원 · 차시", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=(8, 0))
-    line = tk.Frame(row, background=THEME["card"])      # 학년과 한 줄에 두면 창이 좁을 때 ‘차시’가 잘려서 줄을 나눴다
+    line = tk.Frame(row, background=THEME["card"])
     line.grid(row=2, column=1, sticky="w", padx=(10, 0), pady=(8, 0))
     unit, period = tk.StringVar(value=settings.get("unit") or ""), tk.StringVar()
-    ttk.Entry(line, textvariable=unit, width=4).pack(side="left", padx=(0, 2))
+    ttk.Entry(line, textvariable=unit, width=4, style="Card.TEntry").pack(side="left", padx=(0, 2))
     ttk.Label(line, text="단원", style="Card.TLabel").pack(side="left")
-    ttk.Entry(line, textvariable=period, width=5).pack(side="left", padx=(8, 2))
+    ttk.Entry(line, textvariable=period, width=5, style="Card.TEntry").pack(side="left", padx=(8, 2))
     ttk.Label(line, text="차시", style="Card.TLabel").pack(side="left")
     name_hint = tk.StringVar()
 
@@ -2813,11 +2929,11 @@ def main():
                           + ".html   · 차시에 5-7처럼 적으면 여러 차시를 한 번에 만들어요")
     ttk.Label(row, text="주제·내용 (선택)", style="Card.TLabel").grid(row=3, column=0, sticky="w", pady=(8, 0))
     request = tk.StringVar()
-    ttk.Entry(row, textvariable=request).grid(row=3, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
+    ttk.Entry(row, textvariable=request, style="Card.TEntry").grid(row=3, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
     ttk.Label(row, text="영상 주소 (선택)", style="Card.TLabel").grid(row=4, column=0, sticky="w", pady=(8, 0))
     video = tk.StringVar()
-    ttk.Entry(row, textvariable=video).grid(row=4, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
-    hints = [ttk.Label(row, text="https 주소를 넣으면 ‘영상 보기’ 단계가 생겨요(볼 때 인터넷 필요).", style="Card.Small.TLabel", justify="left"),
+    ttk.Entry(row, textvariable=video, style="Card.TEntry").grid(row=4, column=1, sticky="we", padx=(10, 0), pady=(8, 0))
+    hints = [ttk.Label(row, text="https 주소를 넣으면 ‘영상 보기’ 단계가 생겨요(인터넷 필요).", style="Card.Small.TLabel", justify="left"),
              ttk.Label(row, textvariable=name_hint, style="Card.Small.TLabel", justify="left")]
     for i, h in enumerate(hints):
         h.grid(row=5 + i, column=0, columnspan=2, sticky="w", pady=(2, 0))
@@ -2864,7 +2980,7 @@ def main():
         ttk.Button(d, text="완료", command=ok, style="Accent.TButton").grid(row=base + 2, column=2, sticky="e", pady=10)
         adapt(d, 0, 1, 2)
 
-    row = card(cols, "3", "수업 맞춤 (선택)", row=1, column=1, sticky="new", pady=8)
+    row = card(right, "4", "수업 맞춤 (선택)", "lemon", "palette", fill="x", pady=(12, 0))
     act_button = button(row, "", lambda: choose("수업에 넣고 싶은 활동", PRESETS, AUTO_ACTIVITY, chosen_activities, "activity"),
                         style="Wide.Card.TButton")
     act_button.pack(fill="x")
@@ -2872,7 +2988,9 @@ def main():
                         style="Wide.Card.TButton")
     sup_button.pack(fill="x", pady=(6, 0))
     ttk.Label(row, text="꼭 넣고 싶은 내용 (직접 작성 · 가장 먼저 반영)", style="Card.TLabel").pack(anchor="w", pady=(8, 2))
-    must_box = tk.Text(row, height=2, font=("맑은 고딕", 11), wrap="word", borderwidth=0, padx=8, pady=6, undo=True)
+    note, edge = rounded(row, "Note")
+    note.pack(fill="x")
+    must_box = tk.Text(note, height=2, font=("맑은 고딕", 11), wrap="word", borderwidth=0, padx=4 if LOOK else 8, pady=2 if LOOK else 6, undo=True, **edge)
     must_box.pack(fill="x")
     worksheet = tk.BooleanVar(value=False)
     ttk.Checkbutton(row, text="넣은 활동지를 그대로 화면으로 옮기기", variable=worksheet, style="Card.TCheckbutton").pack(anchor="w", pady=(4, 0))
@@ -2880,7 +2998,7 @@ def main():
     ttk.Checkbutton(row, text="글씨 쓰기(따라쓰기) 활동 넣기", variable=writing, style="Card.TCheckbutton").pack(anchor="w", pady=(2, 0))
 
     # --- 학생·지침
-    row = card(cols, "4", "우리 반 학생", row=2, column=1, sticky="new")
+    row = card(left, "2", "우리 반 학생", "pink", "kids", fill="x", pady=(12, 0))
     student_label = tk.StringVar()
 
     def refresh():
@@ -3071,7 +3189,7 @@ def main():
     elapsed = tk.StringVar()
     ttk.Label(row, textvariable=elapsed, style="Small.TLabel").pack(side="right")
     bar = ttk.Progressbar(foot, mode="determinate", style="Thin.Horizontal.TProgressbar")
-    bar.pack(fill="x", pady=(3, 10))
+    bar.pack(fill="x", pady=(3, 8))
     row = ttk.Frame(foot)
     row.pack(fill="x")
     cancel_button = ttk.Button(row, text="취소", command=cancel.set)
@@ -3229,10 +3347,12 @@ def main():
     lower.pack(side="bottom", fill="x")
     upper = ttk.Frame(plan_page)
     upper.pack(side="top", fill="both", expand=True, pady=(4, 0))
-    plan_bar = ttk.Scrollbar(upper, orient="vertical")
+    paper, edge = rounded(upper, "Paper")
+    paper.pack(fill="both", expand=True)
+    plan_bar = ttk.Scrollbar(paper, orient="vertical")
     plan_bar.pack(side="right", fill="y")
-    plan_box = tk.Text(upper, wrap="word", font=("맑은 고딕", 11), height=5, padx=12, pady=10, yscrollcommand=plan_bar.set,
-                       borderwidth=0, background="white", undo=True, maxundo=200)
+    plan_box = tk.Text(paper, wrap="word", font=("맑은 고딕", 11), height=5, padx=12, pady=10, yscrollcommand=plan_bar.set,
+                       borderwidth=0, background="white", undo=True, maxundo=200, **edge)
     plan_box.pack(side="left", fill="both", expand=True)
     plan_bar.configure(command=plan_box.yview)
     plan_box.configure(state="disabled")
@@ -3293,7 +3413,7 @@ def main():
             notify("수업이 완성됐어요", "저장할 곳을 골라 주세요.")
             save_html(html, summary, guide, name)
         busy(work, done, "활동안대로 수업을 만드는 중…")
-    button(lower, "이 내용으로 수업 완성", go, style="Primary.TButton").pack(fill="x", pady=(4, 0))
+    button_icon(button(lower, " 이 내용으로 수업 완성" if LOOK else "이 내용으로 수업 완성", go, style="Primary.TButton"), "spark", True).pack(fill="x", pady=(4, 0))
 
     def fill_plan(text):
         plan_box.configure(state="normal")
@@ -3473,16 +3593,16 @@ def main():
             show_plan(holder["job"], plan)
         busy(work, done, "자료를 읽는 중…")
 
-    primary = button(body_for_primary, "활동안 미리 보기  →", start, style="Primary.TButton")
+    primary = button_icon(button(body_for_primary, " 활동안 미리 보기  →" if LOOK else "활동안 미리 보기  →", start, style="Primary.TButton"), "spark", True)
     primary.pack(side="left", fill="x", expand=True)
     primary_holder.append(primary)
-    last_button = button(body_for_primary, "만든 수업 보관함", archive_dialog)
+    last_button = button_icon(button(body_for_primary, " 만든 수업 보관함" if LOOK else "만든 수업 보관함", archive_dialog), "box")
     last_button.pack(side="right", fill="y", padx=(8, 0))
     if not archive_list():
         last_button.state(["disabled"])
     update_note = tk.StringVar(value="버전 " + VERSION)
     update_row = ttk.Frame(foot)
-    update_row.pack(fill="x", pady=(4, 0))
+    update_row.pack(fill="x", pady=(6, 0))
     ttk.Label(update_row, textvariable=update_note, style="Small.TLabel").pack(side="right")
 
     def do_restart():
@@ -3521,8 +3641,8 @@ def main():
             events.put(("update", how, {"failed": True}))
     if settings.get("auto_update", True):   # 화면이 다 뜬 뒤에 조용히 확인한다
         win.after(4000, lambda: threading.Thread(target=check_update, daemon=True).start())
-    ttk.Label(foot, text="선택한 자료는 제작 시 연결한 교사의 AI 계정으로 전송됩니다. 학생 이름은 보내지 않습니다.", style="Small.TLabel").pack(
-        anchor="w", pady=(8, 0))
+    ttk.Label(update_row, text="선택한 자료는 제작 시 연결한 교사의 AI 계정으로 전송됩니다. 학생 이름은 보내지 않습니다.", style="Small.TLabel").pack(
+        side="left")
 
     def sweep():
         """지난 작업이 남긴 임시 그림 폴더(이틀 넘은 것)를 지운다."""
@@ -3540,8 +3660,7 @@ def main():
     if enable_drop(listbox, add_files):
         enable_drop(empty, add_files)
     else:
-        hint.configure(text="교과서·PPT·활동지를 넣으세요. 한 차시 분량만 넣으면 더 빨라요.")
-        empty.configure(text="＋\n‘자료 추가’를 눌러 파일을 넣으세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · 한글(HWP·HWPX) · 그림 · TXT")
+        empty.configure(text=("" if LOOK else "＋\n") + "‘자료 추가’를 눌러 파일을 넣어 주세요\n캡처한 그림은 Ctrl+V로 바로 넣어요\n\nPDF · PPTX · DOCX · 한글(HWP·HWPX) · 그림 · TXT")
     check_connection()
     poll()
     win.mainloop()

@@ -14,7 +14,7 @@ import hashlib, json, pathlib, shutil, sys
 FILES = ("studio.py", "lesson_core.py", "updater.py", "lesson_template.html", "example_lesson.json", "teaching.txt",
          "pdfpages.ps1", "icon.ico", "version.json")
 # 있으면 함께 올리는 파일(미리 만든 삽화, 놀이 틀, 활동 추천 등). 새 파일을 더하면 여기에 이름을 적는다.
-OPTIONAL = ("art_library.json", "kits.json", "activity_mix.py")
+OPTIONAL = ("art_library.json", "kits.json", "activity_mix.py", "studio_look.py", "ui_icons.json")
 
 version, out = sys.argv[1], pathlib.Path(sys.argv[2])
 notes = sys.argv[3] if len(sys.argv) > 3 else ""
