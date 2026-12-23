@@ -1,24 +1,24 @@
 {
- "version": "2026.12.23.1",
+ "version": "2026.12.23.2",
  "exe": 2,
  "min_exe": 2,
- "notes": "학년을 초1~6·중1~3·고1~3·전공과1~2로 나눔(두 단계로 고르기), 학년에 맞는 수업 모양·말투·처음 수준",
+ "notes": "활동안을 지우고 요청만 적으면 그 요청대로 만들기(자유 요청), 색칠·그리기 도안을 화면에 꽉 차게, 색칠한 작품을 다음 활동에 이어 쓰기",
  "files": {
   "studio.py": {
-   "sha256": "f25c2fa010af0370f4d7e5747224e807582d5e9583aaf8f803e87eefc8fbfe52",
-   "size": 250760
+   "sha256": "0d26bf9d2a84182a84618823bdb229723f3df7e39f77cec83734262a08d94ba9",
+   "size": 252437
   },
   "lesson_core.py": {
-   "sha256": "ea8830bbeb5681d3748ed1a33a07fc9cb96eaf1644061ac67cb406bd318eb3e9",
-   "size": 89206
+   "sha256": "25fa738b1981afff2f9cada967a3b0a1885160fae42c4e85e59b1743494428c0",
+   "size": 94148
   },
   "updater.py": {
    "sha256": "3f9d133a423d7aa261882d5b6ee07fbc263fee09f5ba20353b658713bada0ba4",
    "size": 9727
   },
   "lesson_template.html": {
-   "sha256": "200de7f32a7934d5ae6e195e53420e6dd24ef2f2738cd050a5d24f2e38f40c07",
-   "size": 111229
+   "sha256": "04212114ba8596e7956e2479d7bd303cd22a1bb2f44a0c727f45dc425ce3a345",
+   "size": 114051
   },
   "example_lesson.json": {
    "sha256": "17546c100bbf8b4b58555a1f6d56de675456cc70593c06aa0696694fe3d78a36",
@@ -37,7 +37,7 @@
    "size": 167848
   },
   "version.json": {
-   "sha256": "53b5b057c7dddb7dd1c4e601f9ef59a860bf869bbaf5911cce1519b6f2a2e2ac",
+   "sha256": "0a48bab7a399dc4a91952d27c116b5ea7e6a0756e1ae1fcb581bebaf0f1dbb2b",
    "size": 37
   },
   "art_library.json": {
