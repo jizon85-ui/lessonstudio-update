@@ -192,6 +192,8 @@ body.hc #prompt{border-color:#000}
 .bside{display:flex;flex-direction:column;gap:.4em;align-items:center;min-width:0}
 @media (orientation:landscape){.bwrap{flex-direction:row;justify-content:center;gap:.8em}.bwrap .scene.board{--sh:74vh;flex:none}.bside{flex:0 1 38%}.bside .row{justify-content:center}}
 .bwrap .tools button,.bwrap .pal button{font-size:.8em}
+#stage{position:relative}#stage.cmode{padding:.3em .5em}#stage.cmode #fb{position:absolute;right:.5em;bottom:.3em;max-width:var(--sidew,46%);z-index:5;min-height:0}
+.bwrap.crow{flex-direction:row;justify-content:center}.bwrap.ccol{flex-direction:column}.bwrap.crow .bside{flex:1 1 0}.bwrap.ccol .bside{flex:none;width:100%}.bwrap .scene.board{flex:none}
 
 /* 수학·실험·악기·영상 */
 .objs{display:flex;flex-wrap:wrap;gap:.35em;justify-content:center;align-items:center}
@@ -794,7 +796,7 @@ E.color=function(s,w,api){
    if(r.cover<0.12){api.hint(nm+jo(nm,"을","를")+" 아직 칠하지 않았어요."+(t.color?" "+t.color+ro(t.color)+" 칠해요.":""));flash(t);return;}
    if(t.color&&r.top!==t.color){api.hint(nm+jo(nm,"은","는")+" "+t.color+ro(t.color)+" 칠해요. 지금은 "+r.top+jo(r.top,"이에요","예요")+".");flash(t);return;}}
   if(!T.length&&look([0,0,1,1]).cover<0.03){api.hint("조금 더 넓게 칠해 볼까요?");return;}
-  api.done(s.praise||"색을 골라 끝까지 칠했어요!");}));
+  keepMade(mergeArt(base,cv,W,H));api.done(s.praise||"색을 골라 끝까지 칠했어요!");}));
  function flash(t){var q=el("span","ccue");pct(q,t.box);sc.appendChild(q);setTimeout(function(){if(q.parentNode)q.parentNode.removeChild(q);},2500);}
  setTool("brush");
  var box=el("div","colorbox"),side=el("div","cside");
@@ -802,22 +804,7 @@ E.color=function(s,w,api){
    ch.style.background=(cols.filter(function(c){return c.name===t.color;})[0]||{}).hex||"#ccc";it.appendChild(ch);it.appendChild(el("span","",(t.label||"")+" · "+t.color));lg.appendChild(it);});side.appendChild(lg);}
  var cp=el("p","cprompt",$("prompt").textContent||s.prompt||"");side.insertBefore(cp,side.firstChild);side.insertBefore(el("div","cttl",$("ttl").textContent||""),cp);
  side.appendChild(pal);side.appendChild(tools);box.appendChild(sc);box.appendChild(side);w.appendChild(box);
- /* 그림을 남는 자리에 맞춰 가장 크게: 옆으로 나란히 놓기와 위아래로 놓기 가운데 그림이 더 커지는 쪽을 고른다 */
- function fitScene(){
-  var st=$("stage"),wk=$("work"),r=ratio();if(!box.parentNode)return;
-  function mode(row){box.classList.toggle("crow",row);box.classList.toggle("ccol",!row);st.classList.toggle("cmode",row);}
-  function room(){var o=st.scrollHeight-st.clientHeight;if(o>1)return box.offsetHeight-o;
-   var l=wk.lastElementChild,d=l?wk.getBoundingClientRect().bottom-l.getBoundingClientRect().bottom:0;return box.offsetHeight+Math.max(0,d)-2;}
-  sc.style.width="10px";mode(true);
-  var BW=box.clientWidth,gap=parseFloat(getComputedStyle(box).columnGap)||8,best=null;
-  [0.26,0.34,0.42,0.5].forEach(function(f){side.style.flex="0 0 "+Math.floor(BW*f)+"px";var R=room();
-   if(side.offsetHeight>R+1)return;var x=Math.min(BW-gap-Math.floor(BW*f),R*r);if(!best||x>best.w+1)best={w:x,row:true};});
-  side.style.flex="";mode(false);
-  var R2=room(),x2=Math.min(BW,(R2-10/r-side.offsetHeight-gap+10/r)*r);
-  if(!best||x2>best.w*1.02)best={w:x2,row:false};
-  var low=Math.min(BW*0.5,st.clientHeight*0.3*r);
-  mode(best.row);sc.style.width=Math.floor(Math.max(best.w,low,120))+"px";
- }
+ var fitScene=fillFit(box,sc,side,ratio);
  fitHooks.push(fitScene);api.onCleanup(function(){var i=fitHooks.indexOf(fitScene);if(i>=0)fitHooks.splice(i,1);$("stage").classList.remove("cmode");});
 };
 
@@ -1052,6 +1039,35 @@ E.none=function(s,w,api){w.appendChild(el("p","","선생님과 함께 이야기�
 /* ---------- 진행 ---------- */
 
 /* 그리기판: 그림이 판을 꽉 채우고 그 위에 붓으로 그린다. 그림판·포스터·꾸미기 활동은 이것을 쓴다 */
+/* 큰 판 맞춤(색칠·그리기판): 그림을 남는 자리에 맞춰 가장 크게. 옆으로 나란히 놓기와 위아래로 놓기 가운데 그림이 더 커지는 쪽을 고른다 */
+function fillFit(box,sc,side,ratio){
+ return function(){
+  var st=$("stage"),wk=$("work"),r=ratio();if(!box.parentNode)return;
+  if(box.classList.contains("bwrap"))for(var nx=box.nextElementSibling;nx&&nx.tagName==="BUTTON";nx=box.nextElementSibling)side.appendChild(nx);
+  if(wk.querySelectorAll(".colorbox,.bwrap").length>1){sc.style.width="";st.classList.remove("cmode");return;}
+  function mode(row){box.classList.toggle("crow",row);box.classList.toggle("ccol",!row);st.classList.toggle("cmode",row);}
+  function room(){var o=st.scrollHeight-st.clientHeight;if(o>1)return box.offsetHeight-o;
+   var l=wk.lastElementChild;while(l&&l.classList.contains("custom")&&l.lastElementChild)l=l.lastElementChild;
+   var f=wk.firstElementChild;while(f&&f.classList.contains("custom")&&f.firstElementChild)f=f.firstElementChild;
+   var d=l&&f?wk.clientHeight-(l.getBoundingClientRect().bottom-f.getBoundingClientRect().top):0;return box.offsetHeight+Math.max(0,d)-2;}
+  sc.style.width="10px";mode(true);
+  var BW=box.clientWidth,gap=parseFloat(getComputedStyle(box).columnGap)||8,best=null;
+  [0.2,0.26,0.34,0.42,0.5].forEach(function(f){side.style.flex="0 0 "+Math.floor(BW*f)+"px";var R=room();
+   if(side.offsetHeight>R+1)return;var x=Math.min(BW-gap-Math.floor(BW*f),R*r);if(!best||x>best.w+1)best={w:x,row:true,f:f};});
+  side.style.flex="";mode(false);
+  var R2=room(),x2=Math.min(BW,(R2-side.offsetHeight-gap)*r);
+  if(!best||x2>best.w*1.02)best={w:x2,row:false};
+  var low=Math.min(BW*0.5,st.clientHeight*0.3*r);
+  mode(best.row);sc.style.width=Math.floor(Math.max(best.w,low,120))+"px";
+  st.style.setProperty("--sidew",best.row?side.offsetWidth+"px":"100%");
+ };
+}
+/* 앞 단계에서 색칠하거나 그린 작품: 뒤 단계(붙이기·발표)에서 api.made()로 꺼내 쓴다 */
+var MADE={},madeLast=null;
+function keepMade(v){MADE[cur]=v;madeLast=v;}
+function getMade(n){var v=n?MADE[n-1]:madeLast;try{return (typeof v==="function"?v():v)||"";}catch(e){return "";}}
+function mergeArt(base,ink,W,H){try{var c=document.createElement("canvas");c.width=W;c.height=H;var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,W,H);
+ x.drawImage(ink,0,0,W,H);if(base){x.globalCompositeOperation="multiply";x.drawImage(base,0,0,W,H);}return c.toDataURL("image/png");}catch(e){return "";}}
 function board(ref,o){
  o=o||{};
  var wrap=el("div","bwrap"),sc=scene(ref),cv=el("canvas","bink"),ctx=cv.getContext("2d"),W=1200,H=900,strokes=[],curS=null,tool="brush",thick=true;
@@ -1064,7 +1080,10 @@ function board(ref,o){
    ctx.beginPath();k.p.forEach(function(q,i){if(i)ctx.lineTo(q[0]*W,q[1]*H);else{ctx.moveTo(q[0]*W,q[1]*H);ctx.lineTo(q[0]*W+0.01,q[1]*H);}});ctx.stroke();});
   ctx.globalCompositeOperation="source-over";}
  function pos(e){var r=cv.getBoundingClientRect();return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height];}
- function changed(){if(o.onChange)try{o.onChange(strokes.length);}catch(e){}}
+ var base=null;
+ function grab(src){try{base=document.createElement("canvas");base.width=W;base.height=H;var b=base.getContext("2d");b.fillStyle="#fff";b.fillRect(0,0,W,H);b.drawImage(src,0,0,W,H);b.getImageData(0,0,1,1);}catch(e){base=null;}}
+ function image(){return mergeArt(base,cv,W,H);}
+ function changed(){keepMade(image);if(o.onChange)try{o.onChange(strokes.length);}catch(e){}}
  cv.addEventListener("pointerdown",function(e){e.preventDefault();curS={e:tool==="erase",c:col.hex,w:tool==="erase"?0.06:thick?0.02:0.008,p:[pos(e)]};strokes.push(curS);
   try{cv.setPointerCapture(e.pointerId);}catch(_){}redraw();});
  cv.addEventListener("pointermove",function(e){if(curS){curS.p.push(pos(e));redraw();}});
@@ -1079,16 +1098,22 @@ function board(ref,o){
  tools.appendChild(tb.brush);tools.appendChild(tb.erase);tools.appendChild(th);
  tools.appendChild(btn("","↶ 한 획 되돌리기",function(){strokes.pop();redraw();changed();}));
  tools.appendChild(btn("","전체 지우기",function(){strokes=[];redraw();changed();}));
- setT();var side=el("div","bside");side.appendChild(pal);side.appendChild(tools);wrap.appendChild(side);
- fit();var inner=sc.querySelector(".art");if(inner)inner.addEventListener("artready",fit);
+ setT();var side=el("div","bside");side.appendChild(el("div","cttl",$("ttl").textContent||""));side.appendChild(el("p","cprompt",$("prompt").textContent||""));
+ side.appendChild(pal);side.appendChild(tools);wrap.appendChild(side);
+ fit();var inner=sc.querySelector(".art"),svg=inner&&inner.querySelector("svg");
+ if(svg){try{var x=svg.cloneNode(true);x.setAttribute("xmlns","http://www.w3.org/2000/svg");x.setAttribute("width",W);x.setAttribute("height",H);
+   var im=new Image();im.onload=function(){grab(im);};im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(new XMLSerializer().serializeToString(x));}catch(e){}}
+ else if(inner)inner.addEventListener("artready",function(){fit();var m=inner.querySelector("canvas,img");if(m)grab(m);});
+ var hook=fillFit(wrap,sc,side,function(){return parseFloat(sc.style.getPropertyValue("--r"))||1.333;});
+ fitHooks.push(hook);api_cleanup.push(function(){var i=fitHooks.indexOf(hook);if(i>=0)fitHooks.splice(i,1);$("stage").classList.remove("cmode");});
  window.addEventListener("resize",redraw);api_cleanup.push(function(){window.removeEventListener("resize",redraw);});
- return {el:wrap,strokes:function(){return strokes.length;},clear:function(){strokes=[];redraw();changed();}};
+ return {el:wrap,strokes:function(){return strokes.length;},clear:function(){strokes=[];redraw();changed();},image:image};
 }
 var api_cleanup=cleanups;
 function mkApi(s){
  var i=cur;
  function fin(){var was=finished[i];finished[i]=1;$("next").classList.add("go");dots();if(!was)stars(true);}
- return {level:level,step:s,lesson:L,images:IM,el:el,btn:btn,art:art,photoLayout:photoLayout,scene:scene,board:board,card:card,shuffle:mix,placer:placer,say:say,
+ return {level:level,step:s,lesson:L,images:IM,el:el,btn:btn,art:art,photoLayout:photoLayout,scene:scene,board:board,made:getMade,card:card,shuffle:mix,placer:placer,say:say,
   hint:function(m){fb(m,"hint");},note:function(m){fb(m,"note");},clear:function(){fb("");},
   finish:fin,
   done:function(m){fin();cheer(s.engine==="quiz"?34:18);m=m||s.praise||BD[1];fb(m,"ok",true);
@@ -1122,7 +1147,7 @@ function fitNow(){
  var k=1,lo,hi,i,mid;
  if(over(1)){lo=0.42;hi=1;if(over(lo))k=lo;else{for(i=0;i<5;i++){mid=(lo+hi)/2;if(over(mid))hi=mid;else lo=mid;}k=lo;}if(fresh)capK=1;}
  else{
-  var top=fresh?($("work").querySelector(".colorbox")?1:MAXK):capK,cs=steps[cur]||{},sp=fresh?((cs.rounds&&cs.rounds.length)||cs.engine==="quiz"?3.2:1.4):0;
+  var top=fresh?($("work").querySelector(".colorbox,.bwrap")?1:MAXK):capK,cs=steps[cur]||{},sp=fresh?((cs.rounds&&cs.rounds.length)||cs.engine==="quiz"?3.2:1.4):0;
   if(top>1){if(!over(top,sp))k=top;else{lo=1;hi=top;for(i=0;i<4;i++){mid=(lo+hi)/2;if(over(mid,sp))hi=mid;else lo=mid;}k=lo;}}
   if(fresh)capK=k;}
  k=Math.round(k*1000)/1000;over(k);

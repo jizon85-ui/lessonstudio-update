@@ -1668,16 +1668,23 @@ class Job:
             want = sorted(numbers)[:BUILD_IMAGES]
         return [p for p in self.pictures if p["n"] in want]
 
-    def build(self, plan, feedback=""):
-        """(수업 JSON, 대표 활동 JS, CSS)를 돌려준다. 오류는 해당 부분만 다시 요청한다."""
-        chosen = self.chosen(plan)
+    def build(self, plan, feedback="", free=""):
+        """(수업 JSON, 대표 활동 JS, CSS)를 돌려준다. 오류는 해당 부분만 다시 요청한다.
+
+        free: 교사가 활동안을 지우고 적은 요청. 있으면 기본 수업 짜임 없이 그 요청대로만 만든다.
+        """
+        chosen = self.pictures[:BUILD_IMAGES] if free else self.chosen(plan)
         numbers = [p["n"] for p in chosen]
         if len(chosen) < len(self.pictures):
-            self.report.append("그림 %d장 중 활동안에서 고른 %d장만 AI에 보냄" % (len(self.pictures), len(chosen)))
-        self.log("수업 내용을 만드는 중…")
-        raw = self.timed("수업 제작", "build", core.build_prompt(self.grade, self.request, self.profiles, self.preferences, self.notes,
-                                                             plan, feedback, self.labels(chosen), self.must, self.worksheet, self.writing, self.subject),
-                         images_for_ai(chosen))
+            self.report.append("그림 %d장 중 %s %d장만 AI에 보냄" % (len(self.pictures), "앞의" if free else "활동안에서 고른", len(chosen)))
+        self.log("적으신 요청대로 수업을 만드는 중…" if free else "수업 내용을 만드는 중…")
+        if free:
+            raw = self.timed("수업 제작", "free", core.free_prompt(self.grade, free, self.profiles, self.notes, self.labels(chosen), feedback),
+                             images_for_ai(chosen))
+        else:
+            raw = self.timed("수업 제작", "build", core.build_prompt(self.grade, self.request, self.profiles, self.preferences, self.notes,
+                                                                 plan, feedback, self.labels(chosen), self.must, self.worksheet, self.writing, self.subject),
+                             images_for_ai(chosen))
         parts = core.split_sections(raw)
         try:
             lesson = core.parse_json_loose(parts["LESSON_JSON"])
@@ -1690,7 +1697,7 @@ class Job:
             except ValueError:
                 raise RuntimeError("AI가 보낸 수업 내용이 중간에 끊겼거나 형식이 맞지 않아 읽지 못했습니다.\n"
                                    "한 번 더 눌러 다시 만들어 주세요. 계속 그러면 ‘설정’에서 빠르기를 ‘균형’으로 올리거나 자료를 한 차시 분량으로 줄여 보세요.")
-        fixes, bad, missing = core.validate_lesson(lesson, numbers)
+        fixes, bad, missing = core.validate_lesson(lesson, numbers, free=bool(free))
         if bad or missing:
             self.log("형식이 맞지 않는 단계 %d개만 다시 만드는 중…" % (len(bad) + len(missing)))
             self.report.append("형식 오류 단계 %d개 → 그 단계만 다시 요청" % (len(bad) + len(missing)))
@@ -1699,13 +1706,13 @@ class Job:
                 core.apply_repair(lesson, patch)
             except (ValueError, RuntimeError) as exc:
                 self.report.append("단계 보정 응답을 읽지 못함: %s" % exc)
-            more, bad, missing = core.validate_lesson(lesson, numbers)
+            more, bad, missing = core.validate_lesson(lesson, numbers, free=bool(free))
             fixes += [f for f in more if f not in fixes]
             if bad:
                 titles = [lesson["steps"][i].get("title") or "?" for i, _ in bad]
                 core.drop_steps(lesson, [i for i, _ in bad])
                 self.report.append("끝내 고치지 못한 단계 제외: " + ", ".join(titles))
-        if len(lesson["steps"]) < 3:
+        if len(lesson["steps"]) < (1 if free else 3):
             raise RuntimeError("AI가 만든 수업에서 쓸 수 있는 단계가 너무 적어 수업을 완성하지 못했습니다.\n"
                                "‘이 내용으로 수업 완성’을 한 번 더 눌러 주세요. 계속 그러면 ‘설정’에서 빠르기를 ‘균형’으로 올려 보세요.")
         self.report += fixes
@@ -1728,12 +1735,15 @@ class Job:
             if body:
                 js[n] = body
         lesson["steps"] = [s for s in lesson["steps"] if s.get("engine") != "video"]
-        core.order_steps(lesson)
-        if self.video and core.add_video(lesson, self.video):
-            self.report.append("교사가 넣은 영상 주소를 도입 다음에 넣음(인터넷 필요)")
-        note = core.ensure_source_image(lesson, numbers, plan.get("images") or [])
-        if note:
-            self.report.append(note)
+        if free:
+            lesson["free"] = True
+        else:
+            core.order_steps(lesson)
+            if self.video and core.add_video(lesson, self.video):
+                self.report.append("교사가 넣은 영상 주소를 도입 다음에 넣음(인터넷 필요)")
+            note = core.ensure_source_image(lesson, numbers, plan.get("images") or [])
+            if note:
+                self.report.append(note)
         if self.flags.get("contrast"):
             lesson["contrast"] = True
         if self.flags.get("silent"):
@@ -2494,7 +2504,7 @@ def main():
                 effort = stage_model(opts, "plan")[1]
             limit = max(3, int(opts.get("timeout_min") or 15)) * 60
             func = {"Claude": ask_claude, "ChatGPT": ask_codex, "Gemini": ask_gemini}[who]
-            system = resource("teaching.txt").read_text(encoding="utf-8-sig")
+            system = core.FREE_SYSTEM if stage == "free" else resource("teaching.txt").read_text(encoding="utf-8-sig")
             if who == "ChatGPT":
                 model = opts.get("gpt_model") or ""
             if who == "Claude":
@@ -2508,7 +2518,7 @@ def main():
                 if not gemini_cache:
                     raise RuntimeError("Gemini 모델 목록을 읽지 못했어요. 계정 연결에서 Google 로그인을 완료한 뒤 다시 시도하세요.")
                 chosen = opts.get("gemini_model") or ""
-                model = chosen if chosen in gemini_cache else gemini_pick(gemini_cache, gemini_wants_pro(model, "build" if stage == "build" else "plan", opts["speed"]))
+                model = chosen if chosen in gemini_cache else gemini_pick(gemini_cache, gemini_wants_pro(model, "build" if stage in ("build", "free") else "plan", opts["speed"]))
             key = {"plan": "활동안", "fix": "부분 보정"}.get(stage, "수업 제작")
             t.models[key] = "%s %s · 생각 깊이 %s" % (who, model or "계정 기본 모델", EFFORT_KO.get(effort, effort))
             usual = usual_time(who, opts["speed"], key) if stage != "fix" else 0
@@ -4084,7 +4094,8 @@ def main():
     ttk.Label(plan_page, textvariable=plan_title, font=("맑은 고딕", 11, "bold")).pack(anchor="w")
     plan_hint = ttk.Label(plan_page, style="Small.TLabel", justify="left", wraplength=880,
                           text="완성 전 활동안입니다. 아래 글을 바로 고칠 수 있어요: 줄을 지우면 그 활동이 빠지고, 글을 고치거나 줄 순서를 바꾸면 그대로 반영됩니다. "
-                               "‘① 수업 만들기’로 돌아가도 이 내용은 남아 있어요.")
+                               "‘① 수업 만들기’로 돌아가도 이 내용은 남아 있어요.\n"
+                               "모두 지우고 원하는 수업을 자유롭게 적으면(예: 색칠하고, 티셔츠에 붙이고, 발표하기) 기본 짜임 없이 적은 그대로 만들어요.")
     plan_hint.pack(anchor="w")
     wrap_labels.append(plan_hint)
     lower = ttk.Frame(plan_page)
@@ -4171,8 +4182,14 @@ def main():
         job, plan = t.job, t.plan
         known = {p["name"] for p in job.roster}      # 활동안을 받은 뒤 등록한 학생 이름도 가린다
         profiles = job.roster + [p for p in load_profiles() if p["name"] not in known]
-        edited = plan_edited()
-        if edited:      # 교사가 활동안 글을 직접 고쳤으면 그 글을 활동안으로 쓴다
+        edited, free = plan_edited(), ""
+        if edited and core.looks_free(plan_box.get("1.0", "end")):
+            # 활동안을 지우고 요청만 적었으면, 기본 수업 짜임 없이 그 요청대로만 만든다
+            if not messagebox.askyesno(APP, "활동안을 지우고 직접 적으신 내용이 있어요.\n\n기본 수업 짜임(도입·전개·정리·퀴즈) 없이, "
+                                            "적으신 요청대로만 만들까요?\n\n‘아니요’를 누르면 돌아가서 고칠 수 있어요."):
+                return
+            free = mask_names(plan_box.get("1.0", "end").strip(), profiles)
+        elif edited:    # 교사가 활동안 글을 직접 고쳤으면 그 글을 활동안으로 쓴다
             try:
                 plan = plan_from_text(mask_names(plan_box.get("1.0", "end"), profiles), plan)
             except ValueError as exc:
@@ -4181,17 +4198,18 @@ def main():
                 return
         wishes = [r for r, v in picks.items() if v.get()] + ([typed.get().strip()] if typed.get().strip() else [])
         feedback = " / ".join(wishes)
-        if edited:
+        if edited and not free:
             feedback = PLAN_EDIT_NOTE + ((" 추가 요청: " + feedback) if feedback else "")
         feedback = mask_names(feedback, profiles)
-        report = ["교사가 고친 활동안대로 만듦(전개 활동 %d개)" % len(plan["activities"])] if edited else []
+        report = (["활동안 대신 적으신 요청대로 만듦(기본 수업 짜임 없이)"] if free else
+                  ["교사가 고친 활동안대로 만듦(전개 활동 %d개)" % len(plan["activities"])] if edited else [])
         keep_view()
 
         def work():
             job.report = list(report)
             job.times = {k: v for k, v in job.times.items() if k == "활동안"}
             t.models = {k: v for k, v in t.models.items() if k == "활동안"}
-            lesson, js, css = job.build(plan, feedback)
+            lesson, js, css = job.build(plan, feedback, free)
             html = job.html(lesson, js, css)
             guide = unmask_names(core.teacher_guide(lesson), job.roster) if job.profiles else ""
             name = core.lesson_filename(job.subject, job.unit, job.period, job.content or lesson.get("title"))
