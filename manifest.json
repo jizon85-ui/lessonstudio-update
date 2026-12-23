@@ -1,24 +1,24 @@
 {
- "version": "2026.12.22.15",
+ "version": "2026.12.23.1",
  "exe": 2,
  "min_exe": 2,
- "notes": "파스텔 레이어 교사용 UI, 대표·단서 사진 크게 보기, 고해상도 원본 유지·무료 확대·동일 복제본 확인",
+ "notes": "학년을 초1~6·중1~3·고1~3·전공과1~2로 나눔(두 단계로 고르기), 학년에 맞는 수업 모양·말투·처음 수준",
  "files": {
   "studio.py": {
-   "sha256": "6f5ad8484f609be88a3098b0e3823611ed7f62edb0d01a3c04045125f96d5ceb",
-   "size": 249780
+   "sha256": "f25c2fa010af0370f4d7e5747224e807582d5e9583aaf8f803e87eefc8fbfe52",
+   "size": 250760
   },
   "lesson_core.py": {
-   "sha256": "9c7466cb3a4edd33ab96373c48697286e455727c68ae38298dfd66febbb9eb7f",
-   "size": 86815
+   "sha256": "ea8830bbeb5681d3748ed1a33a07fc9cb96eaf1644061ac67cb406bd318eb3e9",
+   "size": 89206
   },
   "updater.py": {
    "sha256": "3f9d133a423d7aa261882d5b6ee07fbc263fee09f5ba20353b658713bada0ba4",
    "size": 9727
   },
   "lesson_template.html": {
-   "sha256": "c8b9fa6070a3c51c103d7f4f0d26810c509f45f5c81ed69d3d7881e586399793",
-   "size": 105925
+   "sha256": "200de7f32a7934d5ae6e195e53420e6dd24ef2f2738cd050a5d24f2e38f40c07",
+   "size": 111229
   },
   "example_lesson.json": {
    "sha256": "17546c100bbf8b4b58555a1f6d56de675456cc70593c06aa0696694fe3d78a36",
@@ -37,8 +37,8 @@
    "size": 167848
   },
   "version.json": {
-   "sha256": "48942c1cabb9938700a4dcece77976426fbd68d4ed02bfa3aa005fe98c06ec20",
-   "size": 38
+   "sha256": "53b5b057c7dddb7dd1c4e601f9ef59a860bf869bbaf5911cce1519b6f2a2e2ac",
+   "size": 37
   },
   "art_library.json": {
    "sha256": "5ecf30349a550dc855ec56bae5d0759ae373297efb942bd199873434b9a7528a",

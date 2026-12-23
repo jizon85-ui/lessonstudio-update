@@ -130,6 +130,39 @@ def student_rule(profiles, n, writing=True, stage="plan"):
     return "\n".join(lines)
 
 
+# 학년 규칙 표(2026-12-23): 학년을 고르면 화면 모양(band)·처음 수준(level)·지시문 한 줄이 정해진다. AI에는 한 줄만 더 간다
+GRADE_GROUPS = [("초등", ["초1", "초2", "초3", "초4", "초5", "초6"]), ("중학교", ["중1", "중2", "중3"]),
+                ("고등학교", ["고1", "고2", "고3"]), ("전공과", ["전공과1", "전공과2"])]
+GRADES = [g for _, gs in GRADE_GROUPS for g in gs]
+GRADE_OLD = {"중학생": "중1", "고등학생": "고1", "전공과": "전공과1"}
+_EASY = "발달장애 특수학교이므로 어렵게 만들지 않는다. "
+_LOW = _EASY + "가장 쉽게: 한 문장 %d자 안팎의 쉬운 낱말, 다정한 말투(~해요)와 흉내말, 보기는 2개 위주, 그림을 크게 쓰고 글은 적게, 소재는 동물·음식·놀이처럼 친근한 것."
+_MID = _EASY + "쉽게: 한 문장 %d자 안팎, ~해요 말투, 보기 2~3개, 교과와 생활 소재. 일반 초등 1~2학년 수준을 넘지 않는다."
+_TEEN = (_EASY + "생활연령은 %s이지만 학습 수준은 일반 초등 저학년 이하로 둔다(짧은 문장, 보기 2~3개, 쉬운 낱말). "
+         "대신 유아 같은 말투·흉내말·아기 동물 소재는 쓰지 않고 존댓말(~합니다, ~하세요)로 쓴다. 소재는 나이에 맞게: %s.")
+_AGE = {"중": ("청소년", "학교생활·또래·취미·대중교통·용돈"), "고": ("청소년", "진로·지역사회 이용·여가·자기 관리"),
+        "전공과": ("성인", "직업·직장 예절·자립 생활·돈 관리·지역사회 이용")}
+
+
+def grade_name(grade):
+    g = (grade or "").strip()
+    return GRADE_OLD.get(g, g)
+
+
+def grade_rule(grade):
+    """학년 → {"band": low/mid/teen, "level": 처음 수준, "line": 지시문 맨 앞줄}. 모르는 학년이면 band 없이 예전처럼 둔다."""
+    g = grade_name(grade)
+    if g not in GRADES:
+        return {"band": "", "level": 0, "line": "대상 " + (g or "특수학교 초6")}
+    if g[0] == "초":
+        n = int(g[1])
+        if n <= 3:
+            return {"band": "low", "level": 1, "line": "대상 특수학교 %s. %s" % (g, _LOW % (10 + 2 * n))}
+        return {"band": "mid", "level": 2, "line": "대상 특수학교 %s. %s" % (g, _MID % (12 + 3 * n))}
+    age = _AGE["전공과" if g.startswith("전공과") else g[0]]
+    return {"band": "teen", "level": 2, "line": "대상 특수학교 %s. %s" % (g, _TEEN % age)}
+
+
 SUBJECT_AUTO = "자동 (교과서 보고 판단)"
 SUBJECTS = {
     "국어": "듣기·말하기·읽기·쓰기가 중심이다. 낱말과 그림 짝짓기, 설명이나 낱말 듣고 고르기(listen), 낱말·문장 조립과 생각 전하기(express), "
@@ -368,7 +401,7 @@ def students_part(profiles):
 
 
 def plan_prompt(grade, request, profiles, history, preferences, notes, image_labels, must="", worksheet=False, writing=True, subject=""):
-    parts = ["대상 " + (grade or "특수학교 초6")] + must_block(must, worksheet)
+    parts = [grade_rule(grade)["line"]] + must_block(must, worksheet)
     if request:
         parts.append("요청 " + request)
     if profiles:
@@ -399,7 +432,7 @@ def plan_prompt(grade, request, profiles, history, preferences, notes, image_lab
 
 
 def build_prompt(grade, request, profiles, preferences, notes, plan, feedback, image_labels, must="", worksheet=False, writing=True, subject=""):
-    parts = ["대상 " + (grade or "특수학교 초6")] + must_block(must, worksheet)
+    parts = [grade_rule(grade)["line"]] + must_block(must, worksheet)
     if request:
         parts.append("요청 " + request)
     if profiles:

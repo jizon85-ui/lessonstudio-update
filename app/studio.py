@@ -61,7 +61,7 @@ SPEEDS = {
 DEFAULTS = {"provider": "Claude", "speed": "빠르게 (권장)", "timeout_min": 15, "grade": "초6",
             "plan_model": "", "plan_effort": "", "build_model": "", "build_effort": "", "gemini_model": "", "gpt_model": "",
             "parallel": 2}
-GRADES = ["초1", "초2", "초3", "초4", "초5", "초6", "중학생", "고등학생", "전공과"]
+GRADES = core.GRADES
 KINDS = ["자폐성 장애", "발달장애", "지적장애", "지체장애", "청각장애", "시각장애", "중복장애"]
 
 AUTO_ACTIVITY, AUTO_SUPPORT = "교과서에 맞게", "자동 추천"
@@ -1738,8 +1738,11 @@ class Job:
             lesson["contrast"] = True
         if self.flags.get("silent"):
             lesson["startSilent"] = True
-        if self.flags.get("level"):
-            lesson["level"] = self.flags["level"]
+        rule = core.grade_rule(self.grade)              # 학년에 맞는 화면 모양과 처음 수준(AI가 정하지 않는다)
+        if rule["band"]:
+            lesson["band"] = rule["band"]
+        if self.flags.get("level") or rule["level"]:
+            lesson["level"] = self.flags.get("level") or rule["level"]
         return lesson, js, css
 
     def html(self, lesson, js, css):
@@ -3451,8 +3454,21 @@ def main():
     line = tk.Frame(row, background=THEME["card"])      # 과목과 학년을 한 줄에 둬서 카드가 화면에 다 들어오게 한다
     line.grid(row=0, column=1, sticky="we", padx=(10, 0))
     subject = tk.StringVar(value=settings.get("subject") or core.SUBJECT_AUTO)
-    grade = tk.StringVar(value=settings.get("grade") or "초6")
-    ttk.Combobox(line, textvariable=grade, values=GRADES, width=6, style="Card.TCombobox").pack(side="right", padx=(6, 0))
+    grade = tk.StringVar(value=core.grade_name(settings.get("grade")) or "초6")
+    if grade.get() not in GRADES:
+        grade.set("초6")
+    # 학년은 두 단계로 고른다: 누르면 초등·중학교·고등학교·전공과만 나오고, 하나를 가리키면 옆에 학년이 나온다
+    grade_menu = tk.Menu(win, tearoff=0, font=("맑은 고딕", 12))
+    grade_btn = button(line, "", lambda: grade_menu.tk_popup(grade_btn.winfo_rootx(), grade_btn.winfo_rooty() + grade_btn.winfo_height()),
+                       style="Card.TButton", width=8)
+    for group, names in core.GRADE_GROUPS:
+        sub = tk.Menu(grade_menu, tearoff=0, font=("맑은 고딕", 12))
+        for name in names:
+            sub.add_radiobutton(label="%s학년" % name[-1], value=name, variable=grade)
+        grade_menu.add_cascade(label=group, menu=sub)
+    grade.trace_add("write", lambda *a: grade_btn.configure(text=grade.get() + " ▾"))
+    grade.set(grade.get())
+    grade_btn.pack(side="right", padx=(6, 0))
     ttk.Combobox(line, textvariable=subject, values=[core.SUBJECT_AUTO] + list(core.SUBJECTS), width=8, style="Card.TCombobox").pack(
         side="left", fill="x", expand=True)
     ttk.Label(row, text="단원 · 차시", style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=(8, 0))
